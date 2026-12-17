@@ -280,3 +280,71 @@ button:disabled {
   opacity: 0.55;
   cursor: default;
 }
+
+.taskLink,
+.multiTask {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  gap: 9px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 13px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 8px 11px;
+  margin: 6px 0;
+}
+.taskLink b {
+  flex: none;
+  font-size: 13px;
+}
+.taskLink b:last-child {
+  font-size: 18px;
+}
+.taskLink span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 450;
+  color: var(--text-primary, light-dark(#19241e, #eef4f1));
+}
+.overview {
+  background: var(--tint);
+  border-radius: 14px;
+  padding: 10px 14px;
+  margin: 12px 0;
+}
+.overview p {
+  margin: 8px 0 2px;
+}
+.summaryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  padding: 5px 0;
+}
+.summaryRow strong {
+  text-align: right;
+}
+.controls button {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  color: var(--accent);
+}
+.controls .line {
+  padding-bottom: 2px;
+}
+@media (max-width: 380px) {
+  #tabs button {
+    font-size: 12px;
+    padding: 5px 1px;
+  }
+}

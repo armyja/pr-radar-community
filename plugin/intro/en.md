@@ -2,29 +2,35 @@
 
 An independent community plugin. Open the dashboard to see your open PRs or follow another by number. Sign in with GitHub CLI on the host or configure a read-only fallback in desktop plugin details. Network reads go to api.github.com. No GitHub writes, changes to existing watchers or schedules.
 
+### Open an existing task
+
+Mine and Watching put open PRs without discussion holds first, before paginating. On-hold PRs follow, with finished ones last. Use Open task under a PR or choose from Linked tasks when several exist. Cindy confirms mobile navigation. Desktop navigation requires task viewing permission. Opening a task sends no messages and changes no follow-up settings.
+
+Find bugs checks recent changes. Enable just the rule checks to collect leads. AI setup controls optional subscription use. PR wakes also need an explicit per-PR binding.
+
 ### Totals and independent mainline checks
 
 Mine counts all your open PRs in the repository. Watching covers the entire watch list. Only open PRs on hold count, once per PR. An unavailable count displays a dash.
 
-In Mainline, enable 0-token rule checks to read public changes, find possible duplicates and keep comparisons without a subscription, model calls, new tasks or PR wakes.
+In Find bugs, enable 0-token rule checks to read public changes, find possible duplicates and keep comparisons without a subscription, model calls, new tasks or PR wakes.
 
-In Budget, choose Antigravity and a specific model to inspect its subscription windows. Default routes, smart groups, remote providers and same-name APIs are excluded. Stale or incomplete readings block analysis. Saving preferences never starts it.
+In AI setup, choose Antigravity and a specific model to inspect its subscription windows. Default routes, smart groups, remote providers and same-name APIs are excluded. Stale or incomplete readings block analysis. Saving preferences never starts it.
 
 Refresh reads the latest snapshot available to Cindy. If stale, view usage in an existing Antigravity task and refresh here. Each window must have a reading less than three minutes old, a remaining percentage above the reserve and a valid reset time. When busy or waiting for fresh readings, enabled checks retry on the next poll without using a scan slot.
 
-Only after you choose Enable ACP mainline analysis and confirm, a new lead with sufficient quota and an idle host can create or reuse one visible Cindy PR Radar · Mainline task per selected model. Each delivery costs one unit. Full-turn token use cannot be capped. The task has an isolated working directory and ordinary ask permissions. It is instructed to classify public snippets without using tools. Uncertain receipts block more analysis without resending. Pause under Mainline. Stop an accepted run in the task itself. Matching PR wakes require separate opt-in and previous binding.
+Only after you choose Enable ACP mainline analysis and confirm, a new lead with sufficient quota and an idle host can create or reuse one visible Cindy PR Radar · Mainline task per selected model. Each delivery costs one unit. Full-turn token use cannot be capped. The task has an isolated working directory and ordinary ask permissions. It is instructed to classify public snippets without using tools. Uncertain receipts block more analysis without resending. Pause under Find bugs. Stop an accepted run in the task itself. Matching PR wakes require separate opt-in and previous binding.
 
 ### After a discussion hold
 
 In Watching choose Notify only (default), One read-only recheck or Continuous follow-up on each PR. Choose the original dedicated idle local task and confirm, even during a hold. Existing links stay one-shot. Keep other GitHub watchers in place and choose Notify only if there is competition.
 
-While Cindy runs on the computer, Radar checks about every two minutes and badges changes. An observed hold stops new model work on that PR. With Budget enabled, a verified removal on an open PR can wake the linked task. Removal is not approval. Continuous mode sends material changes to the same task, including new commits, current human reviews, unresolved threads, failed or blocked CI and conflicts. Local fixes and verification stay within previous authorization. PR follow-up makes no new tasks, claims, comments, pushes or merges.
+While Cindy runs on the computer, Radar checks about every two minutes and badges changes. An observed hold stops new model work on that PR. With AI enabled, a verified removal on an open PR can wake the linked task. Removal is not approval. Continuous mode sends material changes to the same task, including new commits, current human reviews, unresolved threads, failed or blocked CI and conflicts. Local fixes and verification stay within previous authorization. PR follow-up makes no new tasks, claims, comments, pushes or merges.
 
 Busy periods, cooldown and low quota keep the latest pending work for up to a day. Renewed holds, pause and stop clear pending work. Merge or closure ends monitoring. Inspect uncertain deliveries before relinking. Select Radar under task plugins with stop-on-failure to guard subsequent supported requests. In-flight requests cannot be recalled.
 
 ### Quota source
 
-Budget lists Codex, Claude Code and Antigravity. An ACP route or Gemini API alone cannot verify Antigravity quota. Each source has its own reserve. The rolling 24-hour limit is shared. Unified settings only save preferences. Confirm the local account and model in Budget after changing source. Wakes require the same verified subscription as the task. A decision model is optional for wakes. No automatic spend for readings three minutes old or older, unclear billing, a route mismatch or busy tasks.
+AI setup lists Codex, Claude Code and Antigravity. An ACP route or Gemini API alone cannot verify Antigravity quota. Each source has its own reserve. The rolling 24-hour limit is shared. Unified settings only save preferences. Confirm the local account and model in AI setup after changing source. Wakes require the same verified subscription as the task. A decision model is optional for wakes. No automatic spend for readings three minutes old or older, unclear billing, a route mismatch or busy tasks.
 
 ### Limits and evidence
 
@@ -34,10 +40,10 @@ Only public check names, paths and change signals go to the selected decision mo
 
 ### Independent mainline checks
 
-Choose a local native subscription decision model in Budget. Enable mainline and confirm. Open Mainline for code excerpts, parent comparisons and possible duplicates. Up to six rounds per rolling day, at most once per half hour. Each round samples up to two of the latest 12 commits from the past week, up to 30 files per commit. At most one decision per round within the shared unit limit. Only short public code snippets go to the chosen model. Insufficient quota stops model-based scanning. Record a reproduction and impact before copying a checklist. No automatic code changes or posts.
+Choose a local native subscription decision model in AI setup. Enable mainline and confirm. Open Find bugs for code excerpts, parent comparisons and possible duplicates. Up to six rounds per rolling day, at most once per half hour. Each round samples up to two of the latest 12 commits from the past week, up to 30 files per commit. At most one decision per round within the shared unit limit. Only short public code snippets go to the chosen model. Insufficient quota stops model-based scanning. Record a reproduction and impact before copying a checklist. No automatic code changes or posts.
 
 Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard. Separate manual allocations require confirmation and can incur charges.
 
-### Plugin feedback · v1.2.0
+### Plugin feedback · v1.3.0
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.

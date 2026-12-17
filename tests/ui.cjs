@@ -67,6 +67,12 @@ async function check() {
         window.cindy = {
           request: async () => ({ context: { locale: "en" } }),
           onHostMessage() {},
+          observe: {
+            openSession: async ({ sessionId }) => {
+              window.openedTask = sessionId;
+              return { opened: true };
+            },
+          },
           tasks: {
             create: async () => {
               throw Error("no live task");
@@ -106,9 +112,21 @@ async function check() {
                   },
                 },
                 find_pr_sessions: {
-                  sessions: [
-                    { session_id: "demo", status: "active", title: "Review" },
-                  ],
+                  sessions:
+                    args.pr?.number === 3
+                      ? []
+                      : args.pr?.number === 4
+                        ? [
+                            { session_id: "one", title: "First" },
+                            { session_id: "two", title: "Second" },
+                          ]
+                        : [
+                            {
+                              session_id: "demo",
+                              status: "active",
+                              title: "Review <title> task · mobile Client CI",
+                            },
+                          ],
                 },
                 manage_session_prs: {
                   session_id: "demo",
@@ -161,7 +179,7 @@ async function check() {
               pageInfo: { hasNextPage: false },
             });
             function pr(n) {
-              const held = n === 2;
+              const held = n !== 1 && n !== 3;
               return {
                 state: "OPEN",
                 number: n,
@@ -203,13 +221,12 @@ async function check() {
                   ? {
                       data: {
                         viewer,
-                        held: { issueCount: 5 },
-                        search: {
-                          nodes: next ? [pr(3)] : [pr(1), pr(2)],
-                          issueCount: 7,
-                          pageInfo: { hasNextPage: !next, endCursor: "cursor" },
-                        },
-                        repository: { p1: pr(1), p2: pr(2) },
+                        held: { issueCount: 5, nodes: [2, 4, 5, 6, 7].map(pr) },
+                        ready: { issueCount: 2, nodes: [1, 3].map(pr) },
+                        search: { issueCount: 7 },
+                        repository: Object.fromEntries(
+                          [1, 2, 3, 4, 5, 6, 7].map((n) => ["p" + n, pr(n)]),
+                        ),
                       },
                     }
                   : [],
@@ -287,6 +304,40 @@ async function check() {
           path: "tests/" + theme + ".png",
           fullPage: true,
         });
+      const nav = page.locator("article .taskLink").first();
+      assert.equal(
+        await page.locator("article").nth(1).locator(".taskLink").count(),
+        0,
+      );
+      assert.equal(
+        await nav.locator("span").textContent(),
+        "Review <title> task · mobile Client CI",
+      );
+      assert.equal(await nav.locator("title").count(), 0);
+      if (width <= 400) {
+        assert.equal(await nav.getAttribute("href"), "cindy://sessions/demo");
+        assert.equal(
+          await page.evaluate(() => safeLink("cindy://sessions/demo")),
+          false,
+        );
+      } else {
+        await nav.click();
+        await page.waitForFunction(() => window.openedTask === "demo");
+      }
+      assert.deepEqual(
+        await page
+          .locator("article .link")
+          .evaluateAll((xs) => xs.map((x) => x.href.split("/").pop())),
+        ["1", "3", "2", "4", "5", "6"],
+      );
+      await page.locator("article .multiTask").first().click();
+      await expect("Second");
+      assert.equal(
+        await page.locator("article").nth(3).locator(".taskLink").count(),
+        2,
+      );
+      assert.ok(!data.radar);
+      await fit();
       await page.getByText(zh ? "下一页" : "Next", { exact: true }).click();
       await expect("2 / 2");
       await totals();
@@ -339,10 +390,13 @@ async function check() {
       assert.equal(data.radar.items["2"].mode, "notify");
       await fit();
       await page.locator("#tabs button").nth(2).click();
-      await expect(zh ? "主干巡检已关闭" : "Mainline off");
+      await expect(zh ? "检查主干代码" : "Check mainline");
+      await expect(
+        zh ? "开启规则筛查 · 0 token" : "Enable rule checks · 0 tokens",
+      );
       await fit();
       await page.locator("#tabs button").last().click();
-      await expect(zh ? "自动工作已关闭" : "Automatic work off");
+      await expect(zh ? "不用 AI 也能找问题 ›" : "Find bugs without AI ›");
       const src = page.locator("#source");
       assert.equal(await src.locator("option").count(), 3);
       await src.selectOption({ index: 2 });
@@ -383,26 +437,34 @@ async function check() {
       assert.equal(data.antigravity_reserve, 47);
       assert.equal(data.source, "antigravity");
       assert.equal(data.radar.prefs.acpModel, "sample");
+      await page.locator("#tabs button").nth(2).click();
       await page
         .getByText(
-          zh
-            ? "开启独立主干筛查 · 0 token"
-            : "Start rule-based checks · 0 tokens",
+          zh ? "开启规则筛查 · 0 token" : "Enable rule checks · 0 tokens",
           { exact: true },
         )
         .click();
       await expect(zh ? "暂停主干巡检" : "Pause mainline");
       assert.equal(data.radar.prefs.rulesOnly, true);
+      await expect(zh ? "仅规则筛查 · 0 token" : "Rules only · 0 tokens");
+      if (process.env.PREVIEW && zh)
+        await page.screenshot({
+          path: "tests/rules-" + theme + ".png",
+          fullPage: true,
+        });
       assert.equal(data.radar.prefs.auto, false);
       await page
         .getByText(zh ? "暂停主干巡检" : "Pause mainline", { exact: true })
         .click();
       await expect(
-        zh
-          ? "开启独立主干筛查 · 0 token"
-          : "Start rule-based checks · 0 tokens",
+        zh ? "开启规则筛查 · 0 token" : "Enable rule checks · 0 tokens",
       );
       assert.equal(data.radar.prefs.rulesOnly, false);
+      await page
+        .getByText(zh ? "可选 · 设置 AI 分析 ›" : "Optional AI setup ›", {
+          exact: true,
+        })
+        .click();
       await startAcp.click();
       await expect(zh ? "停止自动工作" : "Stop automation");
       assert.equal(data.radar.prefs.acpAnalysis, true);
@@ -411,7 +473,7 @@ async function check() {
       await page
         .getByText(zh ? "停止自动工作" : "Stop automation", { exact: true })
         .click();
-      await expect(zh ? "自动工作已关闭" : "Automatic work off");
+      await expect(zh ? "不用 AI 也能找问题 ›" : "Find bugs without AI ›");
       await fit();
       assert.deepEqual(errors, []);
       await page.close();

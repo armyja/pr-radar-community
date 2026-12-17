@@ -21,6 +21,10 @@ const t = (z, e) => (cn ? z : e),
         })
       : "—";
 const names = {
+  NAV: [
+    "无法打开，请核对任务关联和查看权限",
+    "Unable to open. Check the task association and permission.",
+  ],
   notify: ["仅提醒", "Notify only"],
   once: ["只读复核一次", "One read-only recheck"],
   continuous: ["持续自动跟进", "Continuous follow-up"],
@@ -32,7 +36,7 @@ const names = {
     "来源或账号不一致。请核对原任务引擎和余量来源。",
     "Source or account mismatch. Check the task route and budget.",
   ],
-  QUOTA_OFF: ["请在余量巡检确认后启用", "Confirm activation under Budget"],
+  QUOTA_OFF: ["请在「AI 设置」确认后启用", "Confirm activation under AI setup"],
   GROUP: [
     "供应组可能切换账户，已阻止",
     "Account switching is possible. Blocked.",
@@ -220,7 +224,14 @@ function request(op, data = {}) {
   const payload = { type: "ask", op, requestId, revision: rev, ...data };
   return new Promise((resolve, reject) => {
     const send = () => bc.postMessage(payload);
-    const retry = ["board", "options", "links", "brief", "status"].includes(op)
+    const retry = [
+      "board",
+      "options",
+      "links",
+      "brief",
+      "status",
+      "related",
+    ].includes(op)
       ? setInterval(send, 1500)
       : null;
     const done = (r) => {
@@ -248,8 +259,8 @@ function renderTabs() {
   [
     t("我的 PR", "Mine"),
     t("已关注", "Watching"),
-    t("主干", "Mainline"),
-    t("余量巡检", "Budget"),
+    t("找问题", "Find bugs"),
+    t("AI 设置", "AI setup"),
   ].forEach((x, k) =>
     btn(
       $("tabs"),
@@ -415,12 +426,66 @@ function evidence(p, r, i) {
     ),
   );
 }
+function taskShortcut(parent, n, task, after) {
+  if (
+    !task ||
+    typeof task.id !== "string" ||
+    !/^[A-Za-z0-9_-]{1,128}$/.test(task.id)
+  )
+    return;
+  const title = task.title || task.id.slice(0, 8);
+  const name = (task.archived ? t("已归档 · ", "Archived · ") : "") + title;
+  const open = t("打开任务", "Open task");
+  let x;
+  if (window.cindyMobile) {
+    x = el(parent, "a", null, "taskLink");
+    x.href = "cindy://sessions/" + task.id;
+  } else {
+    x = btn(
+      parent,
+      "",
+      () => request("openLinked", { n, id: task.id, after }),
+      "taskLink",
+    );
+  }
+  el(x, "b", open);
+  el(x, "span", name);
+  el(x, "b", "›");
+  x.title = name;
+  x.setAttribute("aria-label", open + " · " + name);
+}
+function relatedTasks(a, r) {
+  if (r.linkedTaskCount === 0 && !r.moreTasks) return;
+  const group = el(a, "div", null, "related");
+  if (r.relatedTask) return taskShortcut(group, r.n, r.relatedTask);
+  const load = async (after) => {
+    const { list, next } = await request("related", { n: r.n, after });
+    group.replaceChildren();
+    if (!list.length) el(group, "p", t("未找到关联任务", "No linked task"));
+    for (const task of list) taskShortcut(group, r.n, task, after);
+    if (next) btn(group, t("更多任务", "More tasks"), () => load(next));
+    if (after) btn(group, t("回到首批任务", "First tasks"), () => load());
+  };
+  btn(
+    group,
+    r.linkedTaskCount == null
+      ? t("重查关联任务", "Retry task lookup")
+      : t("查看关联任务", "Linked tasks") +
+          " · " +
+          r.linkedTaskCount +
+          (r.moreTasks ? "+" : "") +
+          " ›",
+    () => load(),
+    "multiTask",
+  );
+}
 function row(r) {
   const n = r.n,
     i = r.track,
     a = el(view, "article"),
     closed = r.state !== "OPEN";
   link(a, "#" + n + "  " + r.title + " ↗", r.url, "link");
+  if ("linkedTaskCount" in r) relatedTasks(a, r);
   const tags = el(a, "div", null, "tags"),
     tag = (x, c) => el(tags, "span", x, c);
   if (closed) tag(label(r.state));
@@ -578,8 +643,8 @@ function row(r) {
           controls,
           "p",
           t(
-            "须开启余量并选无其他跟进的专用任务。移标不代表批准。请在该任务插件中启用巡检并设为失败停止。",
-            "Enable Budget. Use a dedicated task without other watchers. Removal is not approval. Select Radar with stop-on-failure in that task.",
+            "续接需到「AI 设置」确认，并选无其他跟进的专用任务。移标不代表批准。请在该任务插件中启用巡检并设为失败停止。",
+            "Enable AI under AI setup. Use a dedicated task without other watchers. Removal is not approval. Select Radar with stop-on-failure in that task.",
           ),
         );
         const target = el(controls, "div");
@@ -611,33 +676,70 @@ function row(r) {
   btn(del, t("确认移除", "Confirm removal"), () => update("remove", { n }));
 }
 
-function rulesEntry(box, d) {
-  if (d.prefs.trunk && d.prefs.auto) return;
-  if (d.prefs.rulesOnly) {
+function jumpTab(key) {
+  viewedSource = viewedAcpModel = undefined;
+  tab = key;
+  page = 1;
+  return refresh();
+}
+function analysisLink(parent, d) {
+  if (d.analysisTask)
+    btn(
+      parent,
+      t("打开主干分析任务 ›", "Open analysis task ›"),
+      () => request("openAnalysis", { id: d.analysisTask }),
+      "multiTask",
+    );
+}
+function taskSummary(root, d) {
+  const p = d.prefs,
+    active = p.auto && p.trunk;
+  const mode = active
+    ? t("规则筛查 + AI 分析", "Rules and AI")
+    : p.rulesOnly
+      ? t("仅规则筛查 · 0 token", "Rules only · 0 tokens")
+      : t("关闭", "Off");
+  const wake = p.auto && (p.source !== "antigravity" || p.acpWakes);
+  const box = el(root, "section", null, "overview");
+  for (const [title, state, on] of [
+    [t("找问题", "Find bugs"), mode, active || p.rulesOnly],
+    [
+      t("PR 任务续接", "PR wakes"),
+      wake ? t("仅限已绑定任务", "Linked tasks only") : t("关闭", "Off"),
+      wake,
+    ],
+  ]) {
+    const line = el(box, "div", null, "summaryRow");
+    el(line, "span", title);
+    el(line, "strong", state, on ? "good" : "");
+  }
+  if ((active || p.rulesOnly) && d.trunk?.problem)
     el(
       box,
       "p",
-      t(
-        "主干规则筛查已开启 · 不调用模型",
-        "Rule-based mainline checks on · No model calls",
-      ),
-      "good",
+      d.trunk.problem === "BUSY"
+        ? t(
+            "正在等电脑空闲，约 2 分钟后再检查。",
+            "Waiting for an idle computer. Checks again in about 2 minutes.",
+          )
+        : label(d.trunk.problem),
+      "warn",
     );
+  analysisLink(box, d);
+}
+function rulesEntry(box, d) {
+  if (d.prefs.trunk && d.prefs.auto) return;
+  if (d.prefs.rulesOnly) {
     btn(box, t("暂停主干巡检", "Pause mainline"), () => update("stopTrunk"));
     return;
   }
   el(
     box,
     "p",
-    t(
-      "不依赖订阅余量。自动查找代码变化并查重，保留提交对照，供手动复现。",
-      "Check public changes and duplicates without model quota. Review comparisons and reproduce manually.",
-    ),
+    t("无需订阅额度，也不会创建任务。", "No quota or new tasks required."),
   );
-  btn(
-    box,
-    t("开启独立主干筛查 · 0 token", "Start rule-based checks · 0 tokens"),
-    () => update("rulesOnly"),
+  btn(box, t("开启规则筛查 · 0 token", "Enable rule checks · 0 tokens"), () =>
+    update("rulesOnly"),
   );
 }
 function acpPanel(root, d, row) {
@@ -748,15 +850,28 @@ function acpPanel(root, d, row) {
       extra,
       "p",
       t(
-        "主干发现新线索后，使用专用 ACP 任务分级公开代码片段。每轮计一份，不自动修复。",
+        "可选。发现新线索时，AI 用专用任务判断哪些值得优先复现，只发送公开代码片段，不自动修复。",
         "A dedicated ACP task ranks public excerpts for new mainline leads. One unit per turn. No automatic repair.",
       ),
     );
     if (!d.acpTasksSupported) el(extra, "p", label("ACP_UNSUPPORTED"), "warn");
-    const opt = el(extra, "label"),
+    const more = details(
+      extra,
+      t("可选 · 续接已绑定的 PR 任务", "Optional · Resume linked PR tasks"),
+    );
+    const opt = el(more, "label"),
       wake = el(opt, "input");
     wake.type = "checkbox";
     wake.checked = !!d.prefs.acpWakes && d.prefs.acpModel === m?.id;
+    more.open = wake.checked;
+    el(
+      more,
+      "p",
+      t(
+        "只想找问题时不用打开。续接会让原任务使用额度继续工作。",
+        "Leave off for mainline checks alone. Resuming an original task uses quota.",
+      ),
+    );
     el(
       opt,
       "span",
@@ -775,7 +890,7 @@ function acpPanel(root, d, row) {
       !ready || !d.acpTasksSupported || d.acpPending === "ACP_LOCK";
     if (ready)
       btn(
-        extra,
+        more,
         t("仅启用同模型原任务续接", "Enable matching task wakes only"),
         () => update("acpWakes", params()),
       );
@@ -789,38 +904,42 @@ function acpPanel(root, d, row) {
 }
 function budgetPanel(d) {
   const current = d.prefs;
-  el(
-    view,
-    "h2",
-    current.auto
-      ? t("已开启", "Enabled")
-      : current.rulesOnly
-        ? t("主干仅做规则筛查", "Rule-based checks only")
-        : t("自动工作已关闭", "Automatic work off"),
-  );
+  taskSummary(view, d);
   if (current.auto)
     btn(view, t("停止自动工作", "Stop automation"), () => update("off"));
-  el(
-    view,
-    "p",
-    t(
-      "只读观察不耗模型额度。每次决策只分级一条线索，或仅唤醒一个已绑定的原任务。整轮 token 无法封顶。每 15 分钟最多一份。",
-      "Observation uses no model. One lead per decision or one linked task wake. Tokens per resumed turn cannot be capped. One unit every 15 minutes.",
-    ),
-  );
+  else {
+    el(
+      view,
+      "p",
+      t(
+        "AI 已关闭。保存模型只记录偏好，点启用并确认后才会使用额度。",
+        "AI off. Saving a model records a preference only. Enable and confirm to use quota.",
+      ),
+    );
+    btn(
+      view,
+      current.rulesOnly
+        ? t("查看筛查结果 ›", "View results ›")
+        : t("不用 AI 也能找问题 ›", "Find bugs without AI ›"),
+      () => jumpTab(3),
+    );
+  }
   pendingAnalysis(view, d);
   const box = el(view, "article");
   el(
     box,
     "h3",
-    t("过去 24 小时 · ", "Last 24h · ") + d.used + " / " + current.limit,
+    t("过去 24 小时已用份数 · ", "Units used in 24h · ") +
+      d.used +
+      " / " +
+      current.limit,
   );
   el(
     box,
     "p",
     t(
-      "只允许本机单一订阅账号。所有可见窗口都要有 3 分钟内的读数并高于预留。普通任务优先。",
-      "Only a single local subscription per provider. Every reported window must be fresher than three minutes and above reserve. Other tasks take priority.",
+      "预留给日常使用。任一窗口剩余不高于预留，或读数超过 3 分钟，AI 就会暂停。每次分析或续接计 1 份，至少间隔 15 分钟，整轮 token 无法封顶。",
+      "One unit per analysis or wake, at least 15 minutes apart. No full-turn token cap. Every window must be fresher than three minutes and above reserve.",
     ),
   );
   const sources = {
@@ -834,21 +953,25 @@ function budgetPanel(d) {
     active &&
     !active.problem &&
     (!current.model || model?.left > current.reserve);
-  el(
-    box,
-    "p",
-    t("实际可用来源 · ", "Effective source · ") +
-      (effective
-        ? sources[active.source] +
-          " · " +
-          (active.acp ? current.acpModel : active.provider) +
-          " · " +
-          (current.acpAnalysis
-            ? t("主干分析", "Mainline analysis")
-            : model?.id || t("仅原任务", "Task only"))
-        : t("无，未启用或无法核验", "None, off or unverified")),
-    effective ? "good" : "warn",
-  );
+  if (current.auto)
+    el(
+      box,
+      "p",
+      t("实际可用来源 · ", "Effective source · ") +
+        (effective
+          ? sources[active.source] +
+            " · " +
+            (active.acp ? current.acpModel : active.provider) +
+            " · " +
+            (current.acpAnalysis
+              ? t("主干分析", "Mainline analysis")
+              : model?.id || t("仅原任务", "Task only"))
+          : t(
+              "暂不可用，请查看下方原因",
+              "Unavailable. Check the details below.",
+            )),
+      effective ? "good" : "warn",
+    );
   if (current.needsPin)
     el(
       box,
@@ -926,8 +1049,8 @@ function budgetPanel(d) {
           content,
           "p",
           t(
-            "该来源暂不能自动分级，可开启下方的零 token 主干规则筛查。",
-            "No verified decision model. Rule-based mainline checks remain available below.",
+            "该来源暂不能自动分级。可在「找问题」开启零 token 规则筛查。",
+            "No verified decision model. Rule checks remain available under Find bugs.",
           ),
         );
       const entry = el(content, "label"),
@@ -1012,7 +1135,6 @@ function budgetPanel(d) {
     render();
   };
   render();
-  rulesEntry(view, d);
   el(
     view,
     "p",
@@ -1027,8 +1149,8 @@ async function refresh() {
   $("heading").textContent = [
     t("我的开放 PR", "My open PRs"),
     t("已关注", "Watching"),
-    t("余量巡检", "Spare capacity"),
-    t("主干线索", "Mainline leads"),
+    t("巡检的 AI 设置", "Radar AI setup"),
+    t("检查主干代码", "Check mainline"),
   ][tab];
   const d = await request(tab >= 2 ? "options" : "board", {
     page,
@@ -1046,7 +1168,7 @@ async function refresh() {
     stamp(d.lastPoll) +
     " · " +
     (d.prefs.auto
-      ? t("已开启余量巡检", "Budget enabled")
+      ? t("已允许使用 AI", "AI allowed")
       : d.prefs.rulesOnly
         ? t("主干规则筛查中", "Rule checks on")
         : t("仅观察", "Monitor only")) +
@@ -1121,12 +1243,14 @@ async function refresh() {
       "empty",
     );
   for (const [key, title] of [
-    [0, t("跟进中", "Open")],
+    [0, t("无需等待讨论", "No discussion hold")],
+    [3, t("待核对标签", "Check labels")],
     [1, label("HOLD")],
     [2, t("已结束", "Finished")],
   ]) {
     const rows = d.rows.filter(
-      (v) => (v.state !== "OPEN" ? 2 : v.held ? 1 : 0) === key,
+      (v) =>
+        (v.state !== "OPEN" ? 2 : v.held ? 1 : v.uncertain ? 3 : 0) === key,
     );
     if (!rows.length) continue;
     el(view, "h2", title);
@@ -1157,7 +1281,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.2.0");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.3.0");
   el(
     help,
     "p",
@@ -1196,58 +1320,89 @@ function pendingAnalysis(parent, d) {
 function mainline(d) {
   pendingAnalysis(view, d);
   const z = d.trunk,
-    active = d.prefs.auto && d.prefs.trunk,
-    rules = !!d.prefs.rulesOnly;
-  el(
-    view,
-    "h2",
-    active
-      ? d.prefs.acpAnalysis
-        ? "Antigravity ACP · " + d.prefs.acpModel
-        : t("主干巡检已开启", "Mainline enabled")
-      : rules
-        ? t("主干巡检 · 规则筛查", "Mainline · Rules only")
-        : t("主干巡检已关闭", "Mainline off"),
-  );
-  if (active)
-    btn(view, t("暂停主干巡检", "Pause mainline"), () => update("stopTrunk"));
-  else {
-    rulesEntry(view, d);
-    btn(
-      view,
-      t("选择模型和额度来源", "Choose model and quota source"),
-      async () => {
-        tab = 2;
-        await refresh();
-      },
-    );
-  }
+    active = d.prefs.auto && d.prefs.trunk;
   el(
     view,
     "p",
     t(
-      "与 PR 关注分开运行。只看默认分支近 7 天最新 12 个提交。每轮最多 2 个，每 30 分钟至多一轮，每 24 小时最多 6 轮。取前 30 个文件的有限片段。",
-      "Independent of watched PRs. Latest 12 commits from the past week. Up to two commits per 30-minute round, six rounds per 24h. Samples up to 30 files.",
+      "检查 Cindy 最近合入的代码，找可能引起功能异常或卡顿的改动。不需要关注 PR。",
+      "Look for possible regressions or slowdowns in recent Cindy changes. No watched PRs required.",
     ),
   );
-  if (z)
+  taskSummary(view, d);
+  const box = el(view, "article", null, "controls");
+  if (active) {
+    el(box, "h3", t("AI 协助筛选", "AI-assisted checks"));
+    el(
+      box,
+      "p",
+      d.prefs.acpAnalysis
+        ? "Antigravity ACP · " + d.prefs.acpModel
+        : d.prefs.model?.id,
+    );
+    btn(box, t("暂停主干巡检", "Pause mainline"), () => update("stopTrunk"));
+  } else {
+    if (!d.prefs.rulesOnly)
+      el(box, "h3", t("从规则筛查开始", "Start with rule checks"));
+    rulesEntry(box, d);
+  }
+  el(
+    box,
+    "p",
+    active
+      ? t(
+          "AI 只排优先级。下方线索仍需手动复现。",
+          "AI ranks leads. Verify them manually.",
+        )
+      : t(
+          "规则筛查会自动找线索、查重并列在下方。AI 可选，只帮你判断先验证哪条。",
+          "Rules flag potential issues and check for duplicates. Optional AI ranks what to verify first.",
+        ),
+    "line",
+  );
+  btn(
+    box,
+    active
+      ? t("查看模型和额度 ›", "View model & quota ›")
+      : t("可选 · 设置 AI 分析 ›", "Optional AI setup ›"),
+    () => jumpTab(2),
+  );
+  if (z?.at)
     el(
       view,
       "p",
-      (z.branch || "—") +
+      (z.branch || t("默认分支", "Default branch")) +
         " · " +
+        t("上次检查 ", "Last check ") +
         stamp(z.at) +
         " · " +
         (z.problem ? label(z.problem) : t("已检查", "Checked")),
     );
+  if (!z?.leads?.length)
+    el(
+      view,
+      "p",
+      active || d.prefs.rulesOnly
+        ? t(
+            "还没有待验证的线索。发现后会在这里显示代码对照和复现步骤。",
+            "No leads yet. New ones will include code comparisons and verification steps.",
+          )
+        : t(
+            "开启筛查后，线索会显示在这里。",
+            "Enable checks to see leads here.",
+          ),
+      "empty",
+    );
+  const scope = details(view, t("检查范围与频率", "Scope and frequency"));
   el(
-    view,
+    scope,
     "p",
     t(
-      "保留最近 6 条，优先保留已复现记录。下列候选需人工验证，模型只分级。",
-      "Up to six leads, keeping reproduced cases first. Decisions only rank leads. Verify manually.",
+      "默认分支近 7 天最新 12 个提交，每轮最多 2 个，每个取前 30 个文件的有限片段。每 30 分钟至多一轮，每 24 小时最多 6 轮。保留 6 条线索，优先保留已复现记录。",
+      "Latest 12 default branch commits from the past week. Two commits per round, up to 30 files each. At most one round per 30 minutes and six per 24 hours. Keeps six leads, favoring verified cases.",
     ),
   );
+  if (!z?.leads?.length) return;
   for (const confirmed of [false, true]) {
     const list = (z?.leads || []).filter((l) => !!l.proof === confirmed);
     el(

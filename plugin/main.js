@@ -255,12 +255,46 @@ const holding = (name) =>
   typeof name === "string" && holdLabels.includes(name.toLowerCase());
 // GitHub counts a comma-separated label filter as a union. One PR counts once.
 const openQuery = "repo:" + REPO + " is:pr author:@me is:open";
-const heldQuery =
-  " held:search(type:ISSUE,first:1,query:" +
-  JSON.stringify(
-    openQuery + " label:" + holdLabels.map((s) => JSON.stringify(s)).join(","),
-  ) +
-  "){issueCount}";
+const bucketFilters = {
+  ready: holdLabels.map((s) => "-label:" + JSON.stringify(s)).join(" "),
+  held: "label:" + holdLabels.map((s) => JSON.stringify(s)).join(","),
+};
+function bucket(key, cursor = "") {
+  const q = openQuery + " " + bucketFilters[key] + " sort:created-desc";
+  return (
+    " " +
+    key +
+    ":search(type:ISSUE,first:100,query:" +
+    JSON.stringify(q) +
+    (cursor ? ",after:" + JSON.stringify(cursor) : "") +
+    "){issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number}}}"
+  );
+}
+async function bucketNumbers(d, key, start, length, callId) {
+  if (!length) return [];
+  const total = d[key].issueCount,
+    ids = [];
+  let feed = d[key],
+    offset = 0;
+  // Walk opaque cursors only as far as the requested page, also across a hundred-row boundary.
+  for (let batch = 0; batch < 10; batch++) {
+    ok(feed.issueCount === total && Array.isArray(feed.nodes), "REFRESH");
+    for (const row of feed.nodes) {
+      if (offset++ < start) continue;
+      ok(num(row?.number), "REFRESH");
+      ids.push(row.number);
+      if (ids.length === length) return ids;
+    }
+    ok(
+      feed.pageInfo?.hasNextPage && feed.pageInfo.endCursor && batch < 9,
+      "REFRESH",
+    );
+    const next = await gql(bucket(key, feed.pageInfo.endCursor), callId);
+    owner({ owner: d.viewer.id }, next);
+    feed = next[key];
+  }
+  throw Error("PAGE");
+}
 function heldCount(d) {
   const held = d.held?.issueCount;
   return Number.isSafeInteger(held) && held >= 0 && held <= d.search.issueCount
@@ -498,86 +532,125 @@ function items(s) {
   return Object.values(s.items);
 }
 const active = (s) => items(s).filter((i) => !i.done);
-async function board(s, { page = 1, watched = false } = {}, callId) {
+function priority(p) {
+  if (p?.state !== "OPEN") return 3;
+  if (p.labels?.nodes?.some((l) => holding(l?.name))) return 2;
+  return p.labels?.pageInfo?.hasNextPage === false ? 0 : 1;
+}
+async function board(
+  s,
+  { page = 1, watched = false } = {},
+  callId,
+  summaryOnly = false,
+) {
   ok(num(page) && page <= 166, "PAGE");
   const start = (page - 1) * 6;
+  let d, total, heldTotal, nums, expected;
   if (watched) {
-    const all = items(s).sort((a, b) => b.n - a.n),
-      nums = all.slice(start, start + 6).map((i) => i.n);
-    // Only the visible six need rollups, reviews and timelines. Count all watches in this same read.
-    const d = await gql(
+    const all = items(s);
+    ok(
+      all.every((i) => num(i.n)),
+      "NUMBER",
+    );
+    d = await gql(
       all.length
         ? repo(
             all
-              .map(({ n }) => {
-                ok(num(n), "NUMBER");
-                const projection = nums.includes(n)
-                  ? fields
-                  : "number state labels(first:50){nodes{name} pageInfo{hasNextPage}}";
-                return (
-                  "p" + n + ":pullRequest(number:" + n + "){" + projection + "}"
-                );
-              })
+              .map(
+                ({ n }) =>
+                  "p" +
+                  n +
+                  ":pullRequest(number:" +
+                  n +
+                  "){number state labels(first:50){nodes{name} pageInfo{hasNextPage}}}",
+              )
               .join(" "),
           )
         : "",
       callId,
     );
     owner(s, d);
-    return {
-      viewer: d.viewer.login,
-      rows: nums.map((n) => readPR(d.repository["p" + n])),
-      total: all.length,
-      heldTotal: watchedCount(all, d.repository),
-      page,
-      watched,
-    };
+    total = all.length;
+    heldTotal = watchedCount(all, d.repository);
+    const order = (i) => priority(d.repository["p" + i.n]);
+    nums = all
+      .sort((a, b) => order(a) - order(b) || b.n - a.n)
+      .slice(start, start + 6)
+      .map((i) => i.n);
+    expected = nums.map((n) => priority(d.repository["p" + n]));
+  } else {
+    // Global order first, then pagination. Only six visible PRs need review, CI and timeline details.
+    d = await gql(
+      "search(type:ISSUE,first:1,query:" +
+        JSON.stringify(openQuery) +
+        "){issueCount}" +
+        bucket("ready") +
+        bucket("held"),
+      callId,
+    );
+    total = d.search.issueCount;
+    heldTotal = heldCount(d);
+    const free = d.ready?.issueCount;
+    ok(
+      Number.isSafeInteger(free) &&
+        free >= 0 &&
+        heldTotal != null &&
+        free + heldTotal === total,
+      "REFRESH",
+    );
+    const count = Math.max(0, Math.min(6, total - start));
+    const first = Math.max(0, Math.min(count, free - start));
+    nums = [
+      ...(await bucketNumbers(d, "ready", start, first, callId)),
+      ...(await bucketNumbers(
+        d,
+        "held",
+        Math.max(0, start - free),
+        count - first,
+        callId,
+      )),
+    ];
+    expected = nums.map((_, i) => (i < first ? 0 : 2));
   }
-  // GitHub search cursors are opaque. Use actual edges when jumping to another page.
-  let cursor = "",
-    skipped = 0;
-  while (skipped < start) {
-    const k = Math.min(100, start - skipped),
-      r = await gql(search(k, cursor, "number") + heldQuery, callId);
-    if (!r.search.pageInfo.hasNextPage)
-      return {
-        viewer: r.viewer.login,
-        rows: [],
-        page,
-        total: r.search.issueCount,
-        heldTotal: heldCount(r),
-        watched,
-      };
-    cursor = r.search.pageInfo.endCursor;
-    ok(cursor, "PAGE");
-    skipped += k;
+  ok(new Set(nums).size === nums.length, "REFRESH");
+  let rows = [];
+  if (nums.length) {
+    const live = await gql(
+      repo(
+        nums
+          .map(
+            (n) => "p" + n + ":pullRequest(number:" + n + "){" + fields + "}",
+          )
+          .join(" "),
+      ),
+      callId,
+    );
+    owner({ owner: d.viewer.id }, live);
+    rows = nums.map((n, k) => {
+      const p = live.repository["p" + n];
+      ok(
+        p?.number === n &&
+          (watched ||
+            (p.state === "OPEN" && p.author?.login === d.viewer.login)),
+        "REFRESH",
+      );
+      const rank = priority(p);
+      ok(rank === 1 || expected[k] === 1 || rank === expected[k], "REFRESH");
+      return readPR(p);
+    });
   }
-  const d = await gql(search(6, cursor, fields) + heldQuery, callId),
-    feed = d.search;
-  const rows = feed.nodes
-    .filter((p) => p.author?.login === d.viewer.login && p.state === "OPEN")
-    .map(readPR);
+  const mismatch = !!s.owner && s.owner !== d.viewer.id;
+  // Titles stay in the local panel. Tool calls only report the number of visible linked tasks.
+  if (!mismatch) await navigationRows(rows, summaryOnly);
   return {
     viewer: d.viewer.login,
     rows,
-    total: feed.issueCount,
-    heldTotal: heldCount(d),
+    total,
+    heldTotal,
     page,
     watched,
-    mismatch: !!s.owner && s.owner !== d.viewer.id,
+    mismatch,
   };
-}
-function search(k, cursor, projection) {
-  return (
-    'search(type:ISSUE,query:"' +
-    openQuery +
-    ' sort:created-desc",first:' +
-    k +
-    (cursor ? ",after:" + JSON.stringify(cursor) : "") +
-    "){issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{" +
-    projection +
-    "}}}"
-  );
 }
 function log(s, i, kind) {
   i.progress = { kind, time: now() };
@@ -1234,6 +1307,78 @@ async function idle() {
     limit: 1,
   });
   ok(r.ok && r.totalMatching === 0 && !r.hasMore, "BUSY");
+}
+// Viewing a task never opts it into automation. Only the binding flow below can do that.
+const taskIdOK = (id) =>
+  typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+async function associated(n, after) {
+  ok(
+    num(n) &&
+      (after === undefined ||
+        (typeof after === "string" &&
+          after.length > 0 &&
+          after.length <= 1024)),
+    "LINK",
+  );
+  const r = await host("find_pr_sessions", {
+    pr: { repo: REPO, number: n },
+    limit: 50,
+    ...(after ? { after } : {}),
+  });
+  ok(Array.isArray(r.sessions), "NAV");
+  const tasks = new Map();
+  for (const t of r.sessions) {
+    if (!taskIdOK(t?.session_id)) continue;
+    tasks.set(t.session_id, {
+      id: t.session_id,
+      title: typeof t.title === "string" ? t.title.trim().slice(0, 80) : "",
+      archived: t.status === "archived",
+    });
+  }
+  const next =
+    r.has_more &&
+    typeof r.next_cursor === "string" &&
+    r.next_cursor.length <= 1024
+      ? r.next_cursor
+      : "";
+  ok(!r.has_more || (next && next !== after), "NAV");
+  return { list: [...tasks.values()], next };
+}
+async function navigationRows(rows, summaryOnly) {
+  for (let j = 0; j < rows.length; j += 3) {
+    await Promise.all(
+      rows.slice(j, j + 3).map(async (p) => {
+        try {
+          const { list, next } = await associated(p.n);
+          p.linkedTaskCount = list.length;
+          p.moreTasks = !!next;
+          if (!summaryOnly && list.length === 1 && !next)
+            p.relatedTask = list[0];
+        } catch {
+          p.linkedTaskCount = null;
+        }
+      }),
+    );
+  }
+}
+async function openLinked(m) {
+  ok(
+    !m.mobilePageId &&
+      taskIdOK(m.id) &&
+      typeof cindy.observe?.openSession === "function",
+    "NAV",
+  );
+  const page = await associated(m.n, m.after);
+  ok(
+    page.list.some((t) => t.id === m.id),
+    "REFRESH",
+  );
+  const r = await bounded(
+    cindy.observe.openSession({ sessionId: m.id }),
+    55000,
+  ).catch(() => null);
+  ok(r?.opened === true, "NAV");
+  return { opened: true };
 }
 async function linked(n) {
   const r = await host("find_pr_sessions", {
@@ -2495,6 +2640,7 @@ async function handle(m) {
   }
   if (op === "options")
     return {
+      analysisTask: s.acpJob?.taskId || s.acpTask?.id,
       acpTasksSupported: [
         "get",
         "create",
@@ -2519,6 +2665,28 @@ async function handle(m) {
   if (["stopTrunk", "proveTrunk", "discard", "trunkBrief"].includes(op))
     return trunkAction(s, m);
   if (op === "status") return snapshot(s);
+  if (op === "related") return associated(n, m.after);
+  if (op === "openLinked") return openLinked(m);
+  if (op === "openAnalysis") {
+    const id = s.acpJob?.taskId || s.acpTask?.id;
+    ok(
+      taskIdOK(id) &&
+        id === m.id &&
+        typeof cindy.tasks?.open === "function" &&
+        typeof cindy.tasks.capabilities === "function",
+      "NAV",
+    );
+    const caps = await bounded(cindy.tasks.capabilities());
+    ok(caps?.operations?.includes("open"), "NAV");
+    const r = await bounded(
+      cindy.tasks.open({
+        taskId: id,
+        ...(m.mobilePageId ? { mobilePageId: m.mobilePageId } : {}),
+      }),
+    );
+    ok(r?.opened === true && r.taskId === id, "NAV");
+    return { opened: true };
+  }
   if (op === "links") {
     ok(num(n) && i && !i.done, "NUMBER");
     const links = (await linked(n)).filter((x) => x.status === "active");
@@ -2946,7 +3114,7 @@ async function tool(m) {
       revision: out.configRev,
     };
   }
-  if (m.tool === "pr_board") return board(s, m.args, m.callId);
+  if (m.tool === "pr_board") return board(s, m.args, m.callId, true);
   if (m.tool === "repair_brief") {
     const n = m.args.number,
       i = s.items[n];
@@ -2961,7 +3129,7 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.2.0",
+    version: "1.3.0",
     revision: configRev(s),
     settings: s.settings,
     selected: s.prefs.source,

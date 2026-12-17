@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -51,6 +51,7 @@
   },
   "agent": {
     "tasks": true,
+    "observe": true,
     "hostTools": ["usage", "github", "history", "handoff"]
   },
   "subscribe": {
@@ -164,7 +165,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "待讨论改为跨页总数。新增反重力按模型查看额度和独立主干规则筛查。可选的反重力分析需新增普通任务权限，仅在用户单独确认且通过额度检查后使用专用任务。更新不会自动启动巡检。",
+  "releaseNotes": "优先显示无需等待讨论的 PR，支持直接打开已有的关联任务。桌面跳转需查看任务权限。找问题和 AI 设置分开显示，保留已有开关。",
   "mcpApps": {
     "host": {
       "settings": [

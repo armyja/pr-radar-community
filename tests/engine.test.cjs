@@ -64,6 +64,8 @@ function rig() {
   };
   const host = async (service, name, args) => {
     r.calls.push(name);
+    if (name === "find_pr_sessions" && r.lookup)
+      return { content: [{ text: JSON.stringify(r.lookup(args)) }] };
     route.model = r.taskModel || "model";
     route.harness = r.engine || "codex";
     route.provider_id = r.route || "sub";
@@ -1198,38 +1200,180 @@ test("ACP stale snapshots are labelled, unavailable and paid routes never become
   r.acp["model-x"].topology = "group";
   assert.equal((await opts()).problem, "ROUTE");
 });
-test("held total is the union across all pages, not the visible rows or sum of labels", async () => {
-  const r = rig();
-  let calls = 0;
-  r.graph = (query) => {
-    calls++;
-    assert.ok(query.includes("held:search("));
-    assert.equal(query.match(/author:@me/g).length, 2);
-    for (const label of [
-      "awaiting discussion",
-      "await discussion",
-      "awaiting-discussion",
-      "await-discussion",
-    ])
-      assert.ok(query.includes(label));
+function pagedBoard(r, countFree = 3, countHeld = 11) {
+  const free = Array.from({ length: countFree }, (_, k) => k + 1);
+  const held = Array.from({ length: countHeld }, (_, k) => k + 1001);
+  r.graph = (q) => {
+    const viewer = { id: "u", login: "x" };
+    if (q.includes("pullRequest(number:")) {
+      const nums = [...q.matchAll(/pullRequest\(number:(\d+)\)/g)].map(
+        (v) => +v[1],
+      );
+      assert.ok(nums.length <= 6);
+      const repository = {};
+      for (const n of nums)
+        repository["p" + n] = fixture(1, held.includes(n), { number: n });
+      return { viewer, repository };
+    }
+    const next = q.includes("after:");
+    if (!next) {
+      assert.ok(q.includes("held:search(") && q.includes("ready:search("));
+      assert.equal(q.match(/author:@me/g).length, 3);
+      for (const key of [
+        "awaiting discussion",
+        "await discussion",
+        "awaiting-discussion",
+        "await-discussion",
+      ])
+        assert.ok(
+          q.includes(
+            "-label:" + JSON.stringify(JSON.stringify(key)).slice(1, -1),
+          ),
+        );
+    }
+    const b = (l) => ({
+      issueCount: l.length,
+      nodes: l
+        .slice(next ? 100 : 0, next ? 200 : 100)
+        .map((number) => ({ number })),
+      pageInfo: { hasNextPage: !next && l.length > 100, endCursor: "opaque" },
+    });
     return {
-      viewer: { id: "u", login: "x" },
-      held: { issueCount: 11 },
-      search: {
-        issueCount: 14,
-        nodes: [fixture(1, query.includes("after:"))],
-        pageInfo: { endCursor: "c", hasNextPage: !query.includes("after:") },
-      },
+      viewer,
+      search: { issueCount: free.length + held.length },
+      ready: b(free),
+      held: b(held),
     };
   };
-  const a = await r.run("board");
-  const b = await r.run("board", { page: 2 });
-  assert.equal(a.heldTotal, 11);
-  assert.equal(b.heldTotal, 11);
-  assert.equal(a.rows[0].held, false);
-  assert.equal(b.rows[0].held, true);
-  assert.equal(calls, 3);
+}
+test("mine partitions the entire set by hold before page slicing and counts the union", async () => {
+  const r = rig();
+  pagedBoard(r);
+  const pages = await Promise.all(
+    [1, 2, 3].map((page) => r.run("board", { page })),
+  );
+  for (const p of pages) {
+    assert.equal(p.heldTotal, 11);
+    assert.equal(p.total, 14);
+  }
+  const all = pages.flatMap((p) => Array.from(p.rows));
+  assert.deepEqual(
+    all.map((v) => v.held),
+    [false, false, false, ...Array(11).fill(true)],
+  );
+  assert.equal(new Set(all.map((v) => v.n)).size, 14);
   assert.equal(r.ctx.heldCount({ search: { issueCount: 7 } }), null);
+});
+test("no early holds when free PRs spill onto the next page, including opaque cursor boundaries", async () => {
+  const r = rig();
+  pagedBoard(r, 104, 8);
+  const p = await r.run("board", { page: 17 });
+  assert.deepEqual(
+    Array.from(p.rows, (i) => i.n),
+    [97, 98, 99, 100, 101, 102],
+  );
+  const next = await r.run("board", { page: 18 });
+  assert.deepEqual(
+    Array.from(next.rows, (i) => i.n),
+    [103, 104, 1001, 1002, 1003, 1004],
+  );
+  pagedBoard(r, 0, 14);
+  assert.deepEqual(
+    Array.from((await r.run("board", { page: 3 })).rows, (i) => i.n),
+    [1013, 1014],
+  );
+  pagedBoard(r, 6, 0);
+  assert.equal((await r.run("board", { page: 2 })).rows.length, 0);
+});
+test("changed hold during page retrieval fails safely", async () => {
+  const r = rig();
+  pagedBoard(r);
+  const old = r.graph;
+  r.graph = (q) => {
+    const d = old(q);
+    if (d.repository) d.repository.p1 = fixture(1, true, { number: 1 });
+    return d;
+  };
+  await assert.rejects(r.run("board"), /REFRESH/);
+  assert.equal(r.calls.filter((k) => k === "find_pr_sessions").length, 0);
+});
+test("associated task previews are local to panel, independent from watch, without wakes", async () => {
+  const r = rig();
+  pagedBoard(r, 3, 0);
+  r.lookup = ({ pr }) => ({
+    sessions:
+      pr.number === 2
+        ? [
+            { session_id: "bad?id" },
+            { session_id: "remote::other" },
+            {
+              session_id: "good",
+              title: "<img>",
+              sessionUrl: "https://untrusted.invalid",
+            },
+          ]
+        : pr.number === 3
+          ? [{ session_id: "a" }, { session_id: "b", status: "archived" }]
+          : [],
+  });
+  const board = await r.run("board");
+  assert.equal(board.rows[0].linkedTaskCount, 0);
+  assert.equal(board.rows[1].relatedTask.id, "good");
+  assert.equal(board.rows[1].relatedTask.sessionUrl, undefined);
+  assert.equal(board.rows[2].linkedTaskCount, 2);
+  assert.equal(board.rows[2].relatedTask, undefined);
+  const preview = await r.ctx.board(await r.ctx.load(), {}, undefined, true);
+  assert.equal(preview.rows[1].relatedTask, undefined);
+  assert.equal(preview.rows[1].linkedTaskCount, 1);
+  assert.equal((await r.run("related", { n: 3 })).list[1].archived, true);
+  assert.equal(r.sent.length + r.decisions.length, 0);
+  assert.ok(r.calls.every((k) => k === "find_pr_sessions"));
+  assert.equal(r.kv.radar, undefined);
+});
+test("desktop rechecks membership, rejects arbitrary IDs, mobile requests and detached tasks", async () => {
+  const r = rig(),
+    opens = [];
+  r.ctx.cindy.observe = {
+    openSession: async ({ sessionId }) => {
+      opens.push(sessionId);
+      return { opened: true };
+    },
+  };
+  await assert.rejects(r.run("openLinked", { id: "other" }), /REFRESH/);
+  await assert.rejects(
+    r.run("openLinked", { id: "original", mobilePageId: "mobile" }),
+    /NAV/,
+  );
+  assert.ok((await r.run("openLinked", { id: "original" })).opened);
+  r.detach = true;
+  await assert.rejects(r.run("openLinked", { id: "original" }), /REFRESH/);
+  assert.deepEqual(opens, ["original"]);
+  assert.equal(r.sent.length + r.decisions.length, 0);
+  assert.equal(r.kv.radar, undefined);
+});
+test("lookup errors do not hide PRs or claim there are no linked tasks", async () => {
+  const r = rig();
+  pagedBoard(r, 1, 1);
+  r.lookup = () => ({ ok: false });
+  const page = await r.run("board");
+  assert.equal(page.rows.length, 2);
+  assert.equal(page.rows[0].linkedTaskCount, null);
+  await assert.rejects(r.run("openLinked", { id: "original" }), /NAV/);
+});
+test("associated tasks page correctly without a new binding", async () => {
+  const r = rig();
+  r.lookup = ({ after }) => ({
+    sessions: [{ session_id: after ? "last" : "first" }],
+    has_more: !after,
+    next_cursor: after ? null : "next",
+  });
+  const first = await r.run("related");
+  assert.equal(first.next, "next");
+  assert.equal(
+    (await r.run("related", { after: first.next })).list[0].id,
+    "last",
+  );
+  assert.equal(r.kv.radar, undefined);
 });
 test("watched held total covers off-page watches, excludes closed and reports partial data honestly", async () => {
   const r = rig();
@@ -1248,13 +1392,25 @@ test("watched held total covers off-page watches, excludes closed and reports pa
   }
   repository.p1.labels.nodes.push({ name: "await discussion" });
   r.graph = (q) => {
-    assert.equal((q.match(/latestOpinionatedReviews/g) || []).length, 6);
+    assert.ok((q.match(/latestOpinionatedReviews/g) || []).length <= 6);
     return { viewer: { id: "u", login: "x" }, repository };
   };
   const w = await r.run("board", { watched: true });
   assert.equal(w.total, 8);
   assert.equal(w.heldTotal, 1);
   assert.equal(w.rows.filter((x) => x.held).length, 0);
+  repository.p8.labels.nodes.push({ name: "awaiting discussion" });
+  repository.p7.state = "CLOSED";
+  const first = await r.run("board", { watched: true });
+  assert.deepEqual(
+    Array.from(first.rows, (i) => i.n),
+    [6, 5, 4, 3, 8, 1],
+  );
+  const last = await r.run("board", { watched: true, page: 2 });
+  assert.deepEqual(
+    Array.from(last.rows, (i) => i.n),
+    [7, 2],
+  );
   repository.p3.labels.pageInfo.hasNextPage = true;
   assert.equal((await r.run("board", { watched: true })).heldTotal, null);
 });
@@ -1500,4 +1656,25 @@ test("a fresh ACP reading after a stale check is usable on the next scheduled po
   await r.poll();
   assert.equal(r.kv.radar.trunk.runs.length, 1);
   assert.equal(r.deliveries.length, 1);
+});
+
+test("analysis navigation opens an existing owned task using the originating mobile page only", async () => {
+  const r = await analysisRig(),
+    opened = [];
+  r.tasks.capabilities = async () => ({ operations: ["open"] });
+  r.tasks.open = async (req) => {
+    opened.push(req);
+    return { opened: true, taskId: req.taskId };
+  };
+  await assert.rejects(r.run("openAnalysis", { id: "other" }), /NAV/);
+  await r.enable();
+  await r.poll();
+  const id = (await r.run("options")).analysisTask;
+  assert.equal(id, "own-analysis");
+  await r.run("openAnalysis", { id, mobilePageId: "example" });
+  assert.equal(opened[0].mobilePageId, "example");
+  assert.equal(opened[0].taskId, id);
+  assert.equal(r.created.length, 1);
+  assert.equal(r.deliveries.length, 1);
+  assert.equal(r.sent.length, 0);
 });
