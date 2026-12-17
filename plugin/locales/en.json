@@ -1,6 +1,6 @@
 {
   "name": "Cindy PR Radar",
-  "description": "A community tool for makecindy/cindy that follows pull requests, pauses during discussion and screens for regressions using spare capacity.",
+  "description": "Community dashboard for makecindy/cindy that pauses PR work during discussion and screens recent mainline changes with spare capacity.",
   "whenToUse": "See my open makecindy/cindy PRs, discussion holds, CI and human reviews on the latest commit, check Radar capacity or get a repair checklist for a reproduced issue.",
   "panel": {
     "title": "Cindy PR Radar"

@@ -239,3 +239,21 @@ summary {
 label {
   display: block;
 }
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--tint);
+  padding: 8px;
+  border-radius: 6px;
+  font:
+    12px/1.55 ui-monospace,
+    monospace;
+}
+input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  vertical-align: middle;
+  margin-right: 8px;
+  accent-color: var(--accent);
+}

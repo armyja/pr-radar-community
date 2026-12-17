@@ -2,5 +2,9 @@
   "devDependencies": {
     "playwright-core": "^1.66.0",
     "prettier": "^3.10.3"
+  },
+  "private": true,
+  "scripts": {
+    "test": "node --test --test-timeout=10000 tests/engine.test.cjs && node tests/ui.cjs"
   }
 }

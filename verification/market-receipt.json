@@ -1,0 +1,31 @@
+{
+  "submissionId": "cmxrnc9m306441p01xuz7jozm",
+  "operationId": "cmxrnc5ux055e0w01kttukbek",
+  "pluginId": "c54bd1b692b5970bb54f70e5d",
+  "releaseId": "c6a76c4b9d8dcd83a0519952c",
+  "ghostId": "pr-radar-community",
+  "version": "1.0.0",
+  "source": "ai",
+  "submittedAt": "2026-12-17T14:20:17.451Z",
+  "uploadedPackage": {
+    "sha256": "5d0e27b587bd90c898b8cb8213a08d3cd89667d6c31d36320ad2e1eb73c6cc84",
+    "sizeBytes": 113288
+  },
+  "releaseRevision": {
+    "releaseId": "c6a76c4b9d8dcd83a0519952c",
+    "sha256": "5d0e27b587bd90c898b8cb8213a08d3cd89667d6c31d36320ad2e1eb73c6cc84",
+    "displayUpdatedAt": "2026-12-17T14:20:17.361Z"
+  },
+  "outcome": "submitted_for_review",
+  "reviewStatus": "pending",
+  "market": {
+    "state": "not_listed",
+    "version": null,
+    "releaseId": null,
+    "reason": null
+  },
+  "checkedAt": "2026-12-17T14:20:36.121Z",
+  "localArtifactSha256": "30c21e7020a9e9f7b51e2384cf1d61f80a9fc43df04f5035b3510c99b145e415",
+  "iconPath": "assets/icon.png",
+  "iconSha256": "eb94cc0d4a487e2e8f54b308c2e017191f9c6005064457f2dc0d320129460777"
+}

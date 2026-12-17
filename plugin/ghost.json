@@ -1,13 +1,13 @@
 {
   "schemaVersion": 3,
-  "id": "cindy-pr-radar",
+  "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
   "version": "1.0.0",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
-  "command": "cindy-pr-radar",
-  "description": "社区工具，跟进 makecindy/cindy 的 PR，等待讨论时暂停工作，用空余额度筛查回归线索。",
+  "command": "pr-radar-community",
+  "description": "社区看板，跟进 makecindy/cindy 的 PR，等待讨论时暂停，用空余额度筛查主干回归线索。",
   "whenToUse": "查看 makecindy/cindy 我的开放 PR、讨论等待、当前提交的 CI 和人审，检查 Cindy PR 巡检余量或获取已复现问题的修复清单。",
   "locales": {
     "en": "locales/en.json",

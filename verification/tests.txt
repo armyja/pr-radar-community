@@ -1,0 +1,65 @@
+
+> test
+> node --test --test-timeout=10000 tests/engine.test.cjs && node tests/ui.cjs
+
+✔ cold start, hold, duplicate, out of order, release, restart and re-add (12.355542ms)
+✔ fail closed pause (1.55ms)
+✔ fail closed off (1.415583ms)
+✔ fail closed MERGED (1.063417ms)
+✔ fail closed CLOSED (1.093083ms)
+✔ fail closed stale (1.271208ms)
+✔ fail closed reserve (1.517959ms)
+✔ fail closed busy (1.331583ms)
+✔ fail closed detached (1.263208ms)
+✔ fail closed account (2.457791ms)
+✔ fail closed generation (1.577583ms)
+✔ fail closed metered (1.303833ms)
+✔ fail closed unknown (1.165875ms)
+✔ fail closed failWrite (1.111833ms)
+✔ fail closed partial (1.055375ms)
+✔ fail closed rehold (1.75875ms)
+✔ fail closed newHead (1.4455ms)
+✔ lost wake receipt never retransmits (2.13075ms)
+✔ current human opinions, threads, action required, conflict (1.348542ms)
+✔ subscription and rolling limit boundaries (1.288583ms)
+✔ triage native (3.1775ms)
+✔ triage duplicate (2.13175ms)
+✔ triage simulated (2.080959ms)
+✔ triage paused (1.613625ms)
+✔ triage exhausted (3.957792ms)
+✔ triage manual (1.965333ms)
+✔ manifest and package boundary (0.520667ms)
+✔ independent mainline, held PR=false (3.286375ms)
+✔ independent mainline, held PR=true (2.788666ms)
+✔ mainline boundary empty (1.2ms)
+✔ mainline boundary held-source (1.43825ms)
+✔ mainline boundary other-open-pr (1.162333ms)
+✔ mainline boundary low (1.163417ms)
+✔ mainline boundary expired (3.777625ms)
+✔ mainline boundary busy (1.107ms)
+✔ mainline boundary manual-stop (1.1055ms)
+✔ mainline boundary unknown (1.284792ms)
+✔ mainline boundary disconnected (1.465ms)
+✔ mainline boundary duplicate (1.559166ms)
+✔ mainline boundary disabled (1.183167ms)
+✔ mainline boundary daily-cap (1.257792ms)
+✔ mainline boundary pause-race (1.867334ms)
+✔ ordinary conversations not selected and no default interception (0.99275ms)
+✔ no competing wake following (1.169583ms)
+✔ no competing wake multi (1.072333ms)
+✔ no competing wake section (1.08875ms)
+✔ no competing wake activity (1.118084ms)
+✔ concrete functional off-by-one lead at threshold (0.684875ms)
+ℹ tests 48
+ℹ suites 0
+ℹ pass 48
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 189.007542
+PASS zh-CN light 320
+PASS en dark 375
+PASS fr light 320
+PASS zh-CN dark 390
+PASS en light 850

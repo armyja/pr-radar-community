@@ -79,6 +79,14 @@ const names = {
     "本地空间不足，请清理已结束的关注",
     "Storage full. Remove finished watches.",
   ],
+  DETACHED: [
+    "为避免重复跟进，已解除任务关联",
+    "Task unlinked to prevent competing work",
+  ],
+  EXCLUSIVE: [
+    "仅限无其他跟进、单一 PR 的空闲专用任务",
+    "Use a dedicated idle task with a single PR and no other watcher",
+  ],
   DUPLICATE: ["已处理或有疑似重复", "Processed or possible duplicate"],
 };
 const label = (k) => (names[k] ? t(...names[k]) : k || "—");
@@ -92,7 +100,6 @@ function el(p, tag, text, cls) {
 function link(p, title, url, cls) {
   const x = el(p, "a", title, cls);
   x.href = url;
-  x.target = "_blank";
   x.rel = "noopener noreferrer";
   return x;
 }
@@ -126,7 +133,7 @@ async function run(fn) {
   say(t("核对中…", "Checking…"));
   try {
     await fn();
-    if ($("status").textContent === t("核对中…", "Checking…")) say();
+    if (["核对中…", "Checking…"].includes($("status").textContent)) say();
   } catch (e) {
     say(label(e.message) + " · " + t("刷新后重试", "Refresh to check"), true);
   } finally {
@@ -168,17 +175,18 @@ function renderTabs() {
   [
     t("我的 PR", "Mine"),
     t("已关注", "Watching"),
+    t("主干", "Mainline"),
     t("余量巡检", "Budget"),
   ].forEach((x, k) =>
     btn(
       $("tabs"),
       x,
       async () => {
-        tab = k;
+        tab = [0, 1, 3, 2][k];
         page = 1;
         await refresh();
       },
-      tab === k ? "active" : "",
+      tab === [0, 1, 3, 2][k] ? "active" : "",
     ),
   );
 }
@@ -431,8 +439,8 @@ function row(r) {
       manage,
       "p",
       t(
-        "只选此 PR 的本机专用任务。开启余量巡检后，观察到移除标签并核实额度才会续接。请在原任务的「任务插件」中选中本插件，失败策略选停止，以拦截受支持的后续模型请求。",
-        "Use a dedicated linked local task. Enable budget for a recheck after label removal. Select Radar in task plugins with stop-on-failure to guard supported model requests.",
+        "只选此 PR 的本机专用任务，不与 GitHub 自动跟进并用。开启余量巡检后，观察到移除标签并核实额度才会续接。请在原任务的「任务插件」中选中本插件，失败策略选停止，以拦截受支持的后续模型请求。",
+        "Use a dedicated local task without other watchers. Enable budget for a recheck after label removal. Select Radar in task plugins with stop-on-failure to guard supported model requests.",
       ),
     );
     if (i.bound)
@@ -520,6 +528,26 @@ function budgetPanel(d) {
         "No eligible native subscription. Reproduce manually or allocate once on a lead.",
       ),
     );
+  const entry = el(box, "label"),
+    trunk = el(entry, "input");
+  trunk.type = "checkbox";
+  trunk.checked = !!current.trunk;
+  el(
+    entry,
+    "span",
+    t(
+      "独立巡检主干（需原生模型）",
+      "Check mainline independently (native model required)",
+    ),
+  );
+  el(
+    box,
+    "p",
+    t(
+      "即使没有关注或全部在等讨论，也会筛查近期功能和性能变更。只将公开代码短片段交给选中模型。",
+      "Even without active PRs, screen recent behavior and performance changes. Only short public code excerpts go to the selected model.",
+    ),
+  );
   const reserve = field(
       box,
       t("每个窗口预留 % · 10–90", "Reserve % · 10–90"),
@@ -537,6 +565,7 @@ function budgetPanel(d) {
     t("确认并启用", "Review & enable"),
     () =>
       update("prefs", {
+        trunk: trunk.checked,
         reserve: Number(reserve.value),
         limit: Number(limit.value),
         model: auto[x.selectedIndex - 1] || null,
@@ -558,8 +587,9 @@ async function refresh() {
     t("我的开放 PR", "My open PRs"),
     t("已关注", "Watching"),
     t("余量巡检", "Spare capacity"),
+    t("主干线索", "Mainline leads"),
   ][tab];
-  const d = await request(tab === 2 ? "options" : "board", {
+  const d = await request(tab >= 2 ? "options" : "board", {
     page,
     watched: tab === 1,
   });
@@ -578,6 +608,7 @@ async function refresh() {
       ? t("已开启余量巡检", "Budget enabled")
       : t("仅观察", "Monitor only")) +
     (d.lastIssue ? " · " + label(d.lastIssue) : "");
+  if (tab === 3) return mainline(d);
   if (tab === 2) return budgetPanel(d);
   if (d.mismatch) say(label("ACCOUNT"), true);
   if (tab === 1) {
@@ -682,3 +713,152 @@ window.cindyMobile?.onUnread?.((x) => {
   unread = x;
 });
 run(init);
+
+function mainline(d) {
+  const z = d.trunk,
+    active = d.prefs.auto && d.prefs.trunk;
+  el(
+    view,
+    "h2",
+    active
+      ? t("主干巡检已开启", "Mainline enabled")
+      : t("主干巡检已关闭", "Mainline off"),
+  );
+  if (active)
+    btn(view, t("暂停主干巡检", "Pause mainline"), () => update("stopTrunk"));
+  else
+    btn(view, t("到余量设置启用", "Open budget settings"), async () => {
+      tab = 2;
+      await refresh();
+    });
+  el(
+    view,
+    "p",
+    t(
+      "与 PR 关注分开运行。只看默认分支近 7 天最新 12 个提交。每轮最多 2 个，每 30 分钟至多一轮，每 24 小时最多 6 轮。取前 30 个文件的有限片段。",
+      "Independent of watched PRs. Latest 12 commits from the past week. Up to two commits per 30-minute round, six rounds per 24h. Samples up to 30 files.",
+    ),
+  );
+  if (z)
+    el(
+      view,
+      "p",
+      (z.branch || "—") +
+        " · " +
+        stamp(z.at) +
+        " · " +
+        (z.problem ? label(z.problem) : t("已检查", "Checked")),
+    );
+  el(
+    view,
+    "p",
+    t(
+      "保留最近 6 条，优先保留已复现记录。下列候选需人工验证，模型只分级。",
+      "Up to six leads, keeping reproduced cases first. Decisions only rank leads. Verify manually.",
+    ),
+  );
+  for (const confirmed of [false, true]) {
+    const list = (z?.leads || []).filter((l) => !!l.proof === confirmed);
+    el(
+      view,
+      "h2",
+      (confirmed
+        ? t("人工已复现", "User reproduced")
+        : t("待核实", "Unverified")) +
+        " · " +
+        list.length,
+    );
+    for (const l of list) {
+      const a = el(view, "article");
+      el(
+        a,
+        "h3",
+        label(l.kind) +
+          " · " +
+          (l.result ? label(l.result) : t("代码对照", "Code comparison")),
+      );
+      el(a, "p", l.path);
+      for (const [oid, no, excerpt] of [
+        [l.base, l.oldLine, l.before],
+        [l.head, l.line, l.after],
+      ]) {
+        const path = l.path.split("/").map(encodeURIComponent).join("/");
+        link(
+          a,
+          oid.slice(0, 8) + " · L" + no + " ↗",
+          "https://github.com/makecindy/cindy/blob/" +
+            oid +
+            "/" +
+            path +
+            "#L" +
+            no,
+        );
+        el(a, "pre", excerpt);
+      }
+      el(a, "p", l.how);
+      link(
+        a,
+        t("查看完整变更 ↗", "See the full change ↗"),
+        "https://github.com/makecindy/cindy/commit/" + l.head,
+      );
+      el(
+        a,
+        "p",
+        l.dupes.length
+          ? t("可能相关，已跳过模型", "Related work. Model skipped.")
+          : t(
+              "未见关键词匹配，仍需查重。",
+              "No keyword match. Verify duplicates.",
+            ),
+      );
+      for (const n of l.dupes)
+        link(
+          a,
+          "#" + n + " ↗ ",
+          "https://github.com/makecindy/cindy/issues/" + n,
+        );
+      const box = el(a, "div");
+      if (l.proof)
+        btn(box, t("打开修复清单", "Open repair checklist"), async () =>
+          checklist(box, await request("trunkBrief", { key: l.key })),
+        );
+      else {
+        const b = details(
+          box,
+          t("记录复现与影响", "Reproduce & record impact"),
+        );
+        const fields = [
+          t("环境、步骤和输入", "Environment, steps and inputs"),
+          t("目标提交行为或测量值", "Target behavior or measurement"),
+          t("父提交同条件对照", "Control on parent"),
+          t("影响、预期和查重结果", "Impact, expectation and duplicate check"),
+        ].map((label) => {
+          const v = el(el(b, "label", label), "textarea");
+          v.maxLength = 160;
+          return v;
+        });
+        el(
+          b,
+          "p",
+          t("仅保存本机。请勿填入秘密。", "Local only. Exclude secrets."),
+        );
+        btn(
+          b,
+          t("确认复现并生成修复清单", "Confirm & prepare checklist"),
+          async () =>
+            checklist(
+              box,
+              await request("proveTrunk", {
+                key: l.key,
+                fields: fields.map((v) => v.value),
+              }),
+            ),
+        );
+      }
+      const rm = details(a, t("排除或清理", "Dismiss or clear"));
+      btn(rm, t("删除本地记录", "Remove local record"), () =>
+        update("discard", { key: l.key }),
+      );
+    }
+  }
+}

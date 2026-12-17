@@ -1,0 +1,116 @@
+{
+  "hostVersion": "0.1.191",
+  "matchedSource": false,
+  "buildCommit": "3bf78c10a5d35d86ddccef9339c2bd938edccf83",
+  "forgeCheck": {
+    "ok": true,
+    "checked": true,
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.0.0",
+    "authoring": {
+      "pluginIcon": {
+        "source": "generated",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "已预检当前源码。未生成交付产物或安装插件。AI 图标已嵌入包内。"
+  },
+  "install": {
+    "ok": true,
+    "action": "installed",
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.0.0",
+    "enabled": true,
+    "instanceId": "_ns__local__pr-radar-community",
+    "namespace": "local",
+    "publishTargets": [
+      "public"
+    ],
+    "authoring": {
+      "pluginIcon": {
+        "source": "generated",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "AI 图标已嵌入包内。插件已完成校验、打包和安装，并已启用。"
+  },
+  "selectedBlock": {
+    "ok": true,
+    "wouldDeliver": true,
+    "resultType": "block",
+    "failure": false,
+    "timedOut": false
+  },
+  "unselected": {
+    "ok": true,
+    "wouldDeliver": false,
+    "resultType": "none",
+    "failure": false,
+    "timedOut": false
+  },
+  "timeout": {
+    "ok": true,
+    "wouldDeliver": true,
+    "resultType": "block",
+    "failure": true,
+    "timedOut": true
+  },
+  "readOnly": {
+    "pages": [
+      6,
+      6,
+      2
+    ],
+    "distinct": 14,
+    "held": 14,
+    "approval": 2,
+    "partial": 1,
+    "ci": 14
+  },
+  "start": {
+    "ticks": 1,
+    "lastTick": 1797517167665,
+    "lastPoll": 1797517167665,
+    "lastIssue": "",
+    "timer": true,
+    "enabled": 0,
+    "auto": false,
+    "trunk": false,
+    "guard": true,
+    "candidates": 1,
+    "freshCandidates": 1,
+    "issue": null
+  },
+  "final": {
+    "ticks": 10,
+    "lastTick": 1797517302663,
+    "lastPoll": 1797517302663,
+    "lastIssue": "",
+    "timer": true,
+    "enabled": 0,
+    "auto": false,
+    "trunk": false,
+    "guard": true,
+    "candidates": 1,
+    "freshCandidates": 1,
+    "issue": null
+  },
+  "oldTestUninstalled": true,
+  "githubAvailable": true,
+  "marketUnknownDeclarations": [
+    {
+      "kind": "manifest-field",
+      "name": "mobile"
+    },
+    {
+      "kind": "manifest-field",
+      "name": "readme"
+    },
+    {
+      "kind": "manifest-field",
+      "name": "showTaskPreferences"
+    }
+  ]
+}
