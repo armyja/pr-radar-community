@@ -2,9 +2,17 @@
 
 An independent community plugin. Open the dashboard to see your open PRs or follow another by number. Sign in with GitHub CLI on the host or configure a read-only fallback in desktop plugin details. Network reads go to api.github.com. No GitHub writes, changes to existing watchers or schedules.
 
-### Discussion holds
+### After a discussion hold
 
-While Cindy runs on the computer, Radar checks watched PRs about every two minutes and flags changes with a badge. Discussion holds retain lightweight monitoring. Optionally select a linked, dedicated local task for a single read-only recheck after label removal. Removal is not approval. No new tasks are created. Select Radar under task plugins with a stop-on-failure policy to guard subsequent model requests on supported routes. In-flight and unmediated requests cannot be interrupted.
+In Watching choose Notify only (default), One read-only recheck or Continuous follow-up on each PR. Choose the original dedicated idle local task and confirm, even during a hold. Existing links stay one-shot. Keep other GitHub watchers in place and choose Notify only if there is competition.
+
+While Cindy runs on the computer, Radar checks about every two minutes and badges changes. An observed hold stops new model work on that PR. With Budget enabled, a verified removal on an open PR can wake the linked task. Removal is not approval. Continuous mode sends material changes to the same task, including new commits, current human reviews, unresolved threads, failed or blocked CI and conflicts. Local fixes and verification stay within previous authorization. No new tasks, claims, comments, pushes or merges.
+
+Busy periods, cooldown and low quota keep the latest pending work for up to a day. Renewed holds, pause and stop clear pending work. Merge or closure ends monitoring. Inspect uncertain deliveries before relinking. Select Radar under task plugins with stop-on-failure to guard subsequent supported requests. In-flight requests cannot be recalled.
+
+### Quota source
+
+Budget lists Codex, Claude Code and Antigravity. An ACP route or Gemini API alone cannot verify Antigravity quota. Each source has its own reserve. The rolling 24-hour limit is shared. Unified settings only save preferences. Confirm the local account and model in Budget after changing source. Wakes require the same verified subscription as the task. A decision model is optional for wakes. No automatic spend for readings three minutes old or older, unclear billing, a route mismatch or busy tasks.
 
 ### Limits and evidence
 
@@ -17,3 +25,7 @@ Only public check names, paths and change signals go to the selected decision mo
 Choose a local native subscription decision model in Budget. Enable mainline and confirm. Open Mainline for code excerpts, parent comparisons and possible duplicates. Up to six rounds per rolling day, at most once per half hour. Each round samples up to two of the latest 12 commits from the past week, up to 30 files per commit. At most one decision per round within the shared unit limit. Only short public code snippets go to the chosen model. Insufficient quota stops scanning. Record a reproduction and impact before copying a checklist. No automatic code changes or posts.
 
 Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard. Separate manual allocations require confirmation and can incur charges.
+
+### Plugin feedback · v1.1.0
+
+[Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.

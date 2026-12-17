@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -23,17 +23,13 @@
     "html": "panel.html"
   },
   "mobile": {
-    "channels": [
-      "radar-v1"
-    ],
+    "channels": ["radar-v1"],
     "panel": "panel.html"
   },
   "settingsHtml": "settings.html",
   "showTaskPreferences": false,
   "network": {
-    "hosts": [
-      "api.github.com"
-    ],
+    "hosts": ["api.github.com"],
     "secrets": [
       {
         "key": "github_token",
@@ -43,9 +39,7 @@
         "inject": {
           "header": "Authorization",
           "format": "Bearer {value}",
-          "hosts": [
-            "api.github.com"
-          ]
+          "hosts": ["api.github.com"]
         }
       }
     ]
@@ -53,22 +47,13 @@
   "badge": true,
   "confirm": true,
   "cindy": {
-    "models": [
-      "decisions"
-    ]
+    "models": ["decisions"]
   },
   "agent": {
-    "hostTools": [
-      "usage",
-      "github",
-      "history",
-      "handoff"
-    ]
+    "hostTools": ["usage", "github", "history", "handoff"]
   },
   "subscribe": {
-    "hooks": [
-      "will-model-request"
-    ]
+    "hooks": ["will-model-request"]
   },
   "tools": [
     {
@@ -110,11 +95,163 @@
             "description": "面板中已关注的 PR 编号"
           }
         },
-        "required": [
-          "number"
-        ]
+        "required": ["number"]
+      }
+    },
+    {
+      "name": "read_budget",
+      "description": "读取本机统一额度偏好和版本，不启动自动工作。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "source",
+              "reserve",
+              "claude_reserve",
+              "antigravity_reserve",
+              "limit"
+            ]
+          }
+        },
+        "required": ["key"]
+      }
+    },
+    {
+      "name": "update_budget",
+      "description": "按版本修改一项本机额度偏好。切换来源后需重新确认，不会自动启用。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "source",
+              "reserve",
+              "claude_reserve",
+              "antigravity_reserve",
+              "limit"
+            ]
+          },
+          "revision": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": ["key", "revision", "value"]
+      }
+    },
+    {
+      "name": "enable_mainline",
+      "description": "仅应用户明确要求，在无已关注 PR、自动工作关闭时请求本机确认，用选定的已核验原生订阅开启独立主干。必须先读 radar_health。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": ["revision", "provider", "model"]
       }
     }
   ],
-  "icon": "assets/icon.png"
+  "icon": "assets/icon.png",
+  "releaseNotes": "逐条选择移除等待标签后仅提醒、只读复核或持续跟进。新增分来源订阅预留、统一预算设置和独立反馈入口。",
+  "mcpApps": {
+    "host": {
+      "settings": [
+        {
+          "id": "source",
+          "title": "额度来源 / Subscription",
+          "type": "string",
+          "default": "codex",
+          "options": [
+            {
+              "label": "Codex",
+              "value": "codex"
+            },
+            {
+              "label": "Claude Code",
+              "value": "claude"
+            },
+            {
+              "label": "Antigravity · 反重力",
+              "value": "antigravity"
+            }
+          ]
+        },
+        {
+          "id": "reserve",
+          "title": "Codex 预留 % / Reserve %",
+          "type": "number",
+          "min": 10,
+          "max": 90,
+          "default": 40
+        },
+        {
+          "id": "claude_reserve",
+          "title": "Claude Code 预留 % / Reserve %",
+          "type": "number",
+          "min": 10,
+          "max": 90,
+          "default": 40
+        },
+        {
+          "id": "antigravity_reserve",
+          "title": "Antigravity 预留 % / Reserve %",
+          "type": "number",
+          "min": 10,
+          "max": 90,
+          "default": 40
+        },
+        {
+          "id": "limit",
+          "title": "滚动 24 小时上限 / Units per 24h",
+          "type": "number",
+          "min": 1,
+          "max": 10,
+          "default": 3
+        }
+      ]
+    }
+  },
+  "agentSettings": [
+    {
+      "key": "source",
+      "scope": "device",
+      "readTool": "read_budget",
+      "updateTool": "update_budget"
+    },
+    {
+      "key": "reserve",
+      "scope": "device",
+      "readTool": "read_budget",
+      "updateTool": "update_budget"
+    },
+    {
+      "key": "claude_reserve",
+      "scope": "device",
+      "readTool": "read_budget",
+      "updateTool": "update_budget"
+    },
+    {
+      "key": "antigravity_reserve",
+      "scope": "device",
+      "readTool": "read_budget",
+      "updateTool": "update_budget"
+    },
+    {
+      "key": "limit",
+      "scope": "device",
+      "readTool": "read_budget",
+      "updateTool": "update_budget"
+    }
+  ]
 }

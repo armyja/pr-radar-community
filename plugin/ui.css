@@ -257,3 +257,26 @@ input[type="checkbox"] {
   margin-right: 8px;
   accent-color: var(--accent);
 }
+
+#feedback a {
+  display: block;
+  padding: 10px 0;
+}
+#feedback,
+section,
+article {
+  overflow-wrap: anywhere;
+}
+select {
+  max-width: 100%;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+section select,
+article select {
+  margin: 8px 0;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

@@ -8,6 +8,7 @@ let cn = false,
   page = 1,
   busy = false,
   rev = 0,
+  budgetOn = false,
   unread;
 const t = (z, e) => (cn ? z : e),
   stamp = (time) =>
@@ -18,6 +19,42 @@ const t = (z, e) => (cn ? z : e),
         })
       : "—";
 const names = {
+  notify: ["仅提醒", "Notify only"],
+  once: ["只读复核一次", "One read-only recheck"],
+  continuous: ["持续自动跟进", "Continuous follow-up"],
+  COMPETING: [
+    "已有跟进或多个关联。保留原跟进，巡检可选仅提醒。",
+    "Another watcher or multiple associations. Keep the original watcher and use notify only.",
+  ],
+  SOURCE: [
+    "来源或账号不一致。请核对原任务引擎和余量来源。",
+    "Source or account mismatch. Check the task route and budget.",
+  ],
+  QUOTA_OFF: ["请在余量巡检确认后启用", "Confirm activation under Budget"],
+  GROUP: [
+    "供应组可能切换账户，已阻止",
+    "Account switching is possible. Blocked.",
+  ],
+  DISCONNECTED: ["未连接本机订阅", "No connected local subscription"],
+  ACP_QUOTA: [
+    "已发现 ACP，无法核验订阅余量",
+    "ACP detected. No verifiable subscription quota.",
+  ],
+  ACP_UNKNOWN: [
+    "缺少可验证的 ACP 订阅及余量，不使用 Gemini API",
+    "No verified ACP subscription and quota. Gemini API excluded.",
+  ],
+  REVIEW: ["当前提交人审变化", "Review on current head"],
+  CONFLICT: ["出现冲突", "Conflict detected"],
+  CI: ["CI 失败或受阻", "CI failed or blocked"],
+  RECEIPT: [
+    "投递待核实，已锁定。核对原任务后重新关联。",
+    "Delivery uncertain. Inspect the original task before relinking.",
+  ],
+  UNVERIFIED: ["未确认移标，继续观察", "Removal unverified. Monitoring."],
+  INCOMPLETE: ["标签不完整，已阻止", "Incomplete labels. Blocked."],
+  EXPIRED: ["待办已过期，请人工复核", "Expired. Review manually."],
+  DRAFT: ["草稿，暂停投递", "Draft. Delivery paused."],
   ACTION_REQUIRED: ["待批准", "Approval needed"],
   SUCCESS: ["通过", "Passed"],
   FAILURE: ["失败", "Failed"],
@@ -97,7 +134,19 @@ function el(p, tag, text, cls) {
   p.append(x);
   return x;
 }
+const feedback = "https://github.com/armyja/pr-radar-community/issues";
+function safeLink(url) {
+  return (
+    url === feedback ||
+    url === feedback + "/new/choose" ||
+    (/^https:\/\/github\.com\/makecindy\/cindy\/(?:pull\/\d+(?:\/files)?|issues\/\d+|actions\/runs\/\d+|commit\/[0-9a-f]{40}|blob\/[0-9a-f]{40}\/[\w.%/()!~'*-]+#L\d+)$/.test(
+      url,
+    ) &&
+      !url.includes("/../"))
+  );
+}
 function link(p, title, url, cls) {
+  if (!safeLink(url)) return el(p, "span", title);
   const x = el(p, "a", title, cls);
   x.href = url;
   x.rel = "noopener noreferrer";
@@ -428,37 +477,106 @@ function row(r) {
     el(a, "p", t("等待复核额度与空闲状态", "Waiting for quota and idle task"));
   if (i.delivery)
     el(a, "p", t("续接回执 · ", "Wake receipt · ") + label(i.delivery));
-  const manage = details(
-    a,
-    i.bound
-      ? t("已关联原任务", "Original task linked")
-      : t("续接与关注设置", "Task & watch settings"),
-  );
-  if (!closed && !i.manual) {
+  const manage = el(a, "section", null, "line");
+  if (!closed) {
     el(
       manage,
-      "p",
-      t(
-        "只选此 PR 的本机专用任务，不与 GitHub 自动跟进并用。开启余量巡检后，观察到移除标签并核实额度才会续接。请在原任务的「任务插件」中选中本插件，失败策略选停止，以拦截受支持的后续模型请求。",
-        "Use a dedicated local task without other watchers. Enable budget for a recheck after label removal. Select Radar in task plugins with stop-on-failure to guard supported model requests.",
-      ),
+      "b",
+      t("移除等待讨论标签后", "After discussion hold") + " · " + label(i.mode),
     );
-    if (i.bound)
-      btn(manage, t("解除关联", "Unlink"), () => update("unbind", { n }));
-    else
-      btn(manage, t("查找原任务", "Find linked tasks"), async () => {
-        const list = await request("links", { n });
-        if (!list.length)
-          return say(t("未找到关联的本机任务", "No linked local task"));
-        const b = el(manage, "div"),
-          x = select(
-            b,
+    if (i.progress)
+      el(
+        manage,
+        "p",
+        t("最后进展 ", "Latest ") +
+          stamp(i.progress.time) +
+          " · " +
+          label(i.progress.kind),
+      );
+    if (i.bound) {
+      el(
+        manage,
+        "p",
+        i.engine +
+          " · " +
+          i.provider +
+          " · " +
+          (i.manual
+            ? t("手动暂停", "Paused")
+            : !budgetOn
+              ? label("QUOTA_OFF")
+              : r.held
+                ? t("等待移标", "Waiting for removal")
+                : i.pending
+                  ? label(i.reason)
+                  : i.active
+                    ? t("持续观察实质变化", "Watching for changes")
+                    : t("等待下一次移标", "Armed for next removal")),
+      );
+      btn(manage, t("停止跟进，改为仅提醒", "Stop and notify only"), () =>
+        update("unbind", { n }),
+      );
+    }
+    if (!i.manual) {
+      const modes = ["notify", "once", "continuous"];
+      const x = select(manage, modes.map(label));
+      x.setAttribute("aria-label", t("移标后", "After release") + " #" + n);
+      x.selectedIndex = Math.max(0, modes.indexOf(i.mode));
+      const controls = el(manage, "div");
+      const show = () => {
+        controls.replaceChildren();
+        const mode = modes[x.selectedIndex];
+        if (mode === "notify") {
+          if (!i.bound)
+            el(
+              controls,
+              "p",
+              t("仅角标提醒，不唤醒任务。", "Badges only. No task wake."),
+            );
+          return;
+        }
+        el(
+          controls,
+          "p",
+          mode === "continuous"
+            ? t(
+                "移标后，提交、人审、线程、CI 受阻和冲突变化可再次唤醒同一任务。仅在已有授权内修复验证。",
+                "After removal, new commits, reviews, threads, blocked checks and conflicts can wake the same task again. Existing authorization only.",
+              )
+            : t(
+                "每次确认移标后，只唤醒一次进行只读复核。",
+                "One read-only wake per confirmed removal.",
+              ),
+        );
+        el(
+          controls,
+          "p",
+          t(
+            "须开启余量并选无其他跟进的专用任务。移标不代表批准。请在该任务插件中启用巡检并设为失败停止。",
+            "Enable Budget. Use a dedicated task without other watchers. Removal is not approval. Select Radar with stop-on-failure in that task.",
+          ),
+        );
+        const target = el(controls, "div");
+        btn(controls, t("选择原任务", "Choose original task"), async () => {
+          target.replaceChildren();
+          const list = await request("links", { n });
+          if (!list.length) return el(target, "p", label("LINK"));
+          const choice = select(
+            target,
             list.map((v) => v.title + " · " + v.id.slice(0, 8)),
           );
-        btn(b, t("关联所选任务", "Link selection"), () =>
-          update("bind", { n, id: list[x.selectedIndex].id }),
-        );
-      });
+          btn(
+            target,
+            t("确认", "Confirm") + " · " + label(mode),
+            () =>
+              update("bind", { n, mode, id: list[choice.selectedIndex].id }),
+            "primary",
+          );
+        });
+      };
+      x.onchange = show;
+      show();
+    }
   }
   const del = details(
     manage,
@@ -468,8 +586,7 @@ function row(r) {
 }
 
 function budgetPanel(d) {
-  const current = d.prefs,
-    auto = d.list.filter((m) => m.native && m.sub);
+  const current = d.prefs;
   el(
     view,
     "h2",
@@ -501,83 +618,190 @@ function budgetPanel(d) {
       "Only a single local subscription per provider. Every reported window must be fresher than three minutes and above reserve. Other tasks take priority.",
     ),
   );
-  el(box, "label", t("自动决策模型", "Automatic decision model"));
-  const x = select(box, [
-    t("仅允许原任务续接", "Task rechecks only"),
-    ...auto.map(
-      (m) =>
-        m.label +
-        " · " +
-        m.provider +
-        " · " +
-        (m.left === null ? t("余量未知", "Unknown") : m.left + "%"),
-    ),
-  ]);
-  x.selectedIndex =
-    1 +
-    auto.findIndex(
-      (m) =>
-        m.id === current.model?.id && m.provider === current.model?.provider,
-    );
-  if (!auto.length)
+  const sources = {
+    codex: "Codex",
+    claude: "Claude Code",
+    antigravity: t("Antigravity（反重力）", "Antigravity"),
+  };
+  const active = d.choices.find((r) => r.active);
+  const model = active?.models?.find((m) => m.id === current.model?.id);
+  const effective =
+    active &&
+    !active.problem &&
+    (!current.model || model?.left > current.reserve);
+  el(
+    box,
+    "p",
+    t("实际可用来源 · ", "Effective source · ") +
+      (effective
+        ? sources[active.source] +
+          " · " +
+          active.provider +
+          " · " +
+          (model?.id || t("仅原任务", "Task only"))
+        : t("无，未启用或无法核验", "None, off or unverified")),
+    effective ? "good" : "warn",
+  );
+  if (current.needsPin)
     el(
       box,
       "p",
       t(
-        "没有合适的原生订阅决策模型。仍可手动复现或在具体线索下单次划拨。",
-        "No eligible native subscription. Reproduce manually or allocate once on a lead.",
+        "请重新核对并确认订阅账号，原选择已保留。",
+        "Review and confirm your saved subscription.",
       ),
+      "warn",
     );
-  const entry = el(box, "label"),
-    trunk = el(entry, "input");
-  trunk.type = "checkbox";
-  trunk.checked = !!current.trunk;
-  el(
-    entry,
-    "span",
-    t(
-      "独立巡检主干（需原生模型）",
-      "Check mainline independently (native model required)",
-    ),
-  );
-  el(
-    box,
-    "p",
-    t(
-      "即使没有关注或全部在等讨论，也会筛查近期功能和性能变更。只将公开代码短片段交给选中模型。",
-      "Even without active PRs, screen recent behavior and performance changes. Only short public code excerpts go to the selected model.",
-    ),
-  );
-  const reserve = field(
-      box,
-      t("每个窗口预留 % · 10–90", "Reserve % · 10–90"),
-      current.reserve,
-      "number",
-    ),
-    limit = field(
-      box,
-      t("滚动 24 小时上限 · 1–10 份", "Rolling 24h limit · 1–10 units"),
-      current.limit,
-      "number",
+  el(box, "label", t("额度来源", "Quota source"));
+  const source = select(box, Object.values(sources));
+  source.id = "source";
+  source.selectedIndex = Object.keys(sources).indexOf(current.source);
+  const detail = el(box, "div");
+  function render() {
+    detail.replaceChildren();
+    const key = Object.keys(sources)[source.selectedIndex],
+      rows = d.choices.filter((r) => r.source === key);
+    el(detail, "label", t("本机订阅账号 / 线路", "Local account / route"));
+    const route = select(
+      detail,
+      rows.map((r) => r.provider || label(r.problem)),
     );
-  btn(
-    box,
-    t("确认并启用", "Review & enable"),
-    () =>
-      update("prefs", {
-        trunk: trunk.checked,
+    route.selectedIndex = Math.max(
+      0,
+      rows.findIndex((r) => r.provider === current.provider),
+    );
+    const content = el(detail, "div");
+    function draw() {
+      content.replaceChildren();
+      const row = rows[route.selectedIndex];
+      for (const w of row.windows || [])
+        el(
+          content,
+          "p",
+          t("剩余 ", "Left ") +
+            w.left +
+            "% · " +
+            t("重置 ", "Reset ") +
+            new Date(w.reset).toLocaleString(cn ? "zh-CN" : "en"),
+        );
+      const problem =
+        row.problem === "QUOTA" && row.left != null ? null : row.problem;
+      el(
+        content,
+        "p",
+        problem
+          ? label(problem)
+          : t("已核验本机订阅", "Local subscription verified"),
+        problem ? "warn" : "good",
+      );
+      const auto = row.models || [];
+      el(content, "label", t("执行方式", "Execution"));
+      const x = select(content, [
+        t("仅允许原任务续接", "Task wakes only"),
+        ...auto.map((m) => m.label + " · " + m.id + " · " + m.left + "%"),
+      ]);
+      x.id = "decision";
+      x.selectedIndex =
+        1 +
+        auto.findIndex(
+          (m) =>
+            m.id === current.model?.id &&
+            m.provider === current.model?.provider,
+        );
+      if (!auto.length)
+        el(
+          content,
+          "p",
+          t(
+            "无可核实的原生决策模型，独立主干不可用。",
+            "No verified native decision model. Mainline unavailable.",
+          ),
+        );
+      const entry = el(content, "label"),
+        trunk = el(entry, "input");
+      trunk.type = "checkbox";
+      trunk.checked = !!current.trunk && x.selectedIndex > 0;
+      el(entry, "span", t("独立巡检主干", "Independent mainline checks"));
+      el(
+        content,
+        "p",
+        t(
+          "即使无人关注或全部等待讨论，也可筛查主干。仅发送公开代码短片段。不更改原任务引擎。",
+          "Screen mainline even when all PRs are on hold or none are watched. Public excerpts only. Task engines stay unchanged.",
+        ),
+      );
+      const promo = el(content, "label"),
+        triage = el(promo, "input");
+      triage.type = "checkbox";
+      triage.checked = !!current.triage && x.selectedIndex > 0;
+      el(
+        promo,
+        "span",
+        t(
+          "首次移标前分级只读模式下的新线索",
+          "Triage new leads in one-shot mode before first release",
+        ),
+      );
+      const reserve = field(
+          content,
+          t("每个窗口预留 % · 10–90", "Reserve % · 10–90"),
+          row.reserve,
+          "number",
+        ),
+        limit = field(
+          content,
+          t("滚动 24 小时上限 · 1–10 份", "Rolling 24h limit · 1–10 units"),
+          current.limit,
+          "number",
+        );
+      reserve.id = "reserve";
+      limit.id = "limit";
+      const params = () => ({
+        source: key,
+        configRev: d.configRev,
         reserve: Number(reserve.value),
         limit: Number(limit.value),
-        model: auto[x.selectedIndex - 1] || null,
-      }),
-    "primary",
-  );
+      });
+      btn(content, t("仅保存额度偏好", "Save preferences only"), () =>
+        update("saveBudget", params()),
+      );
+      const enable = btn(
+        content,
+        t("确认并启用", "Review & enable"),
+        () =>
+          update("prefs", {
+            ...params(),
+            provider: row.provider,
+            model: auto[x.selectedIndex - 1] || null,
+            trunk: trunk.checked,
+            triage: triage.checked,
+          }),
+        "primary",
+      );
+      const why = el(content, "p", "", "warn");
+      function verify() {
+        triage.disabled = trunk.disabled = !x.selectedIndex;
+        if (!x.selectedIndex) triage.checked = trunk.checked = false;
+        const left = auto[x.selectedIndex - 1]?.left ?? row.left;
+        enable.disabled =
+          !!problem || left == null || left <= Number(reserve.value);
+        why.textContent = !problem && enable.disabled ? label("QUOTA") : "";
+      }
+      x.onchange = verify;
+      reserve.oninput = verify;
+      verify();
+    }
+    route.onchange = draw;
+    draw();
+  }
+  source.onchange = render;
+  render();
   el(
     view,
     "p",
     t(
-      "任何窗口过期、未知、低于门槛或任务忙时不自动消耗。API、共享和远程线路均不自动使用。不会自动切换到其他模型。",
-      "Stale, unknown or low capacity and busy tasks stop automatic use. No API, shared or remote fallback.",
+      "切换来源须重新确认。原任务与所选账号不符、读数失效或计费不明时不执行，不转 API、共享或远程。",
+      "Confirm source changes. No execution on source mismatch, stale readings or unclear billing. No API, shared or remote fallback.",
     ),
   );
 }
@@ -608,6 +832,7 @@ async function refresh() {
       ? t("已开启余量巡检", "Budget enabled")
       : t("仅观察", "Monitor only")) +
     (d.lastIssue ? " · " + label(d.lastIssue) : "");
+  budgetOn = !!d.prefs.auto;
   if (tab === 3) return mainline(d);
   if (tab === 2) return budgetPanel(d);
   if (d.mismatch) say(label("ACCOUNT"), true);
@@ -701,6 +926,23 @@ async function init() {
     cn = (c.uiLocale ?? c.locale) === "zh-CN";
   } catch {}
   document.documentElement.lang = cn ? "zh-CN" : "en";
+  const help = $("feedback");
+  help.replaceChildren();
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.1.0");
+  el(
+    help,
+    "p",
+    t(
+      "独立社区仓库，公开 Issue。请先查重，删除隐私后手动提交。",
+      "Independent community repo. Issues are public. Check for duplicates and remove private details before submitting manually.",
+    ),
+  );
+  link(help, t("已有反馈 ↗", "Existing issues ↗"), feedback);
+  link(
+    help,
+    t("报告问题 / 功能建议 ↗", "Report a bug / Request a feature ↗"),
+    feedback + "/new/choose",
+  );
   $("refresh").textContent = t("↻ 刷新", "↻ Refresh");
   if (!window.cindyMobile)
     try {

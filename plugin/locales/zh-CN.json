@@ -14,6 +14,15 @@
     },
     "repair_brief": {
       "description": "从本地读取用户确认的复现记录，并向 api.github.com 复核所关注 PR 的最新提交和标签，返回修复和验证清单，不派工。"
+    },
+    "read_budget": {
+      "description": "读取本机统一额度偏好和版本，不启动自动工作。"
+    },
+    "update_budget": {
+      "description": "按版本修改一项本机额度偏好。切换来源后需重新确认，不会自动启用。"
+    },
+    "enable_mainline": {
+      "description": "仅应用户明确要求，在无已关注 PR、自动工作关闭时请求本机确认，用选定的已核验原生订阅开启独立主干。必须先读 radar_health。"
     }
   }
 }

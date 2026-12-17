@@ -35,6 +35,15 @@
           "description": "Watched PR number"
         }
       }
+    },
+    "read_budget": {
+      "description": "Read a local budget preference and revision without starting work."
+    },
+    "update_budget": {
+      "description": "Update one budget preference by revision. A different source requires confirmation and never activates automatically."
+    },
+    "enable_mainline": {
+      "description": "Only on explicit request, ask for native confirmation to enable independent mainline checks with the verified local subscription. Requires no watched PRs and automation off. Read radar_health first."
     }
   }
 }

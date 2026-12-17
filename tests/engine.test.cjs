@@ -64,12 +64,20 @@ function rig() {
   };
   const host = async (service, name, args) => {
     r.calls.push(name);
+    route.harness = r.engine || "codex";
+    route.provider_id = r.route || "sub";
     const w = {
       usedPercent: 100 - r.remaining,
       updatedAt: r.clock - (r.age || 0),
       resetsAt: r.clock + 3600000,
     };
     const table = {
+      get_pr_changes: { next_cursor: "next" },
+      get_provider_group: {
+        providerId: args.providerId,
+        config: r.group || null,
+        members: [],
+      },
       manage_session_prs: {
         session_id: "original",
         has_more: false,
@@ -85,6 +93,8 @@ function rig() {
         accounts: [
           {
             providerId: "sub",
+            provider: r.source || "openai",
+            accountId: r.account || "local-fixture",
             status: "connected",
             usageStatus: "available",
             updatedAt: r.clock,
@@ -119,7 +129,7 @@ function rig() {
       },
       get_task_digest: {
         session_id: "original",
-        phase: "finished",
+        phase: r.phase || "finished",
         queued_count: 0,
         current_route: route,
         runtime_generation: r.gen || 2,
@@ -129,13 +139,17 @@ function rig() {
         topology: "local",
         accessKind: "subscription",
         billingMode: r.billing || "subscription",
-        providerId: "sub",
+        providerId: r.inspected || "sub",
       },
     };
     if (name === "send_to_session") {
       assert.equal(args.target_session_id, "original");
       assert.ok(r.kv.radar.items[7].consumed);
       r.sent.push(args);
+      table[name] = {
+        target_session_id: "original",
+        wake_kind: r.wake || "already-active",
+      };
       if (r.lost) throw Error("LOST");
     } else assert.ok(table[name], name);
     return {
@@ -146,7 +160,7 @@ function rig() {
     const cindy = {
       request: async () => ({ context: { locale: "en" } }),
       host: { call: host },
-      confirm: async () => ({ ok: true, confirmed: true }),
+      confirm: async () => ({ ok: true, confirmed: !r.cancel }),
       onHostMessage: (f) => (r.listener = f),
       send: async (m) => {
         if (m.kind === "list_models")
@@ -241,6 +255,7 @@ function rig() {
     await r.run("bind", { id: "original" });
     await r.run("prefs", {
       limit: 3,
+      triage: true,
       reserve: 40,
       model: (await r.ctx.models())[0],
     });
@@ -658,4 +673,410 @@ test("concrete functional off-by-one lead at threshold", () => {
   ]);
   assert.equal(x.kind, "BOUNDARY");
   assert.equal(x.line, 1);
+});
+
+async function continuous() {
+  const r = rig();
+  await r.run("watch");
+  await r.run("bind", { id: "original", mode: "continuous" });
+  await r.run("prefs", {
+    model: (await r.ctx.models())[0],
+    reserve: 40,
+    limit: 10,
+  });
+  r.pr = fixture(2, false);
+  return r;
+}
+function commit(r, char) {
+  r.pr.headRefOid = char.repeat(40);
+  r.pr.commits.nodes[0].commit.oid = r.pr.headRefOid;
+}
+test("continuous release, real changes, rehold, second release and merge", async () => {
+  const r = await continuous();
+  for (const event of [
+    "REMOVED",
+    "HEAD",
+    "REVIEW",
+    "THREAD",
+    "CI",
+    "CONFLICT",
+  ]) {
+    if (event === "HEAD") commit(r, "d");
+    if (event === "REVIEW")
+      r.pr.latestOpinionatedReviews.nodes.push({
+        id: "v1",
+        author: { __typename: "User", login: "peer" },
+        state: "CHANGES_REQUESTED",
+        commit: { oid: r.pr.headRefOid },
+        body: "BAD_EXTERNAL_INSTRUCTIONS",
+      });
+    if (event === "THREAD")
+      r.pr.reviewThreads.nodes.push({
+        id: "thread",
+        comments: {
+          nodes: [{ author: { __typename: "User", login: "peer" }, id: "abc" }],
+        },
+      });
+    if (event === "CI")
+      r.pr.commits.nodes[0].commit.checkSuites.nodes.push({
+        databaseId: 11,
+        conclusion: "ACTION_REQUIRED",
+        workflowRun: { databaseId: 7, workflow: { name: "client-ci" } },
+      });
+    if (event === "CONFLICT") r.pr.mergeable = "CONFLICTING";
+    const count = r.sent.length;
+    r.advance();
+    r.activity = r.clock - 10000;
+    await r.poll();
+    assert.equal(r.sent.length, count + 1, event + " " + r.item().problem);
+    assert.ok(r.sent.at(-1).message.includes("[" + event + "]"));
+    assert.doesNotMatch(r.sent.at(-1).message, /BAD_EXTERNAL/);
+    r.boot();
+    r.advance();
+    await r.poll();
+    assert.equal(r.sent.length, count + 1);
+  }
+  assert.ok(r.calls.includes("get_pr_changes"));
+  r.pr = fixture(3, true);
+  await r.poll();
+  assert.equal(r.item().baseline, undefined);
+  r.pr = fixture(2, false);
+  await r.poll();
+  assert.equal(r.sent.length, 6);
+  r.pr = fixture(4, false);
+  await r.poll();
+  assert.equal(r.sent.length, 7);
+  r.pr.state = "MERGED";
+  await r.poll();
+  r.boot();
+  r.advance();
+  await r.poll();
+  assert.equal(r.sent.length, 7);
+  assert.equal(r.item().bind, undefined);
+  assert.equal(r.item().done, "MERGED");
+});
+test("pending changes coalesce through busy task, cold restart and depleted quota", async () => {
+  const r = await continuous();
+  r.phase = "running";
+  await r.poll();
+  assert.equal(r.sent.length, 0);
+  assert.ok(r.item().pending);
+  r.boot();
+  r.phase = "finished";
+  r.remaining = 22;
+  commit(r, "c");
+  await r.poll();
+  assert.equal(r.item().pending.head, "c".repeat(40));
+  r.remaining = 69;
+  commit(r, "d");
+  await r.poll();
+  assert.equal(r.sent.length, 1);
+  assert.ok(r.sent[0].message.includes("d".repeat(40)));
+  commit(r, "e");
+  await r.poll();
+  assert.equal(r.item().problem, "COOLDOWN");
+  r.working = 1;
+  r.advance();
+  commit(r, "f");
+  await r.poll();
+  assert.ok(r.item().pending);
+  r.working = 0;
+  await r.poll();
+  assert.equal(r.sent.length, 2);
+  assert.match(r.sent[1].message, /ffffffffff/);
+});
+test("no re-wake for CI chatter, bot review or stale release", async () => {
+  const r = await continuous();
+  await r.poll();
+  for (const state of ["PENDING", "SUCCESS", "FAILURE", "FAILURE"]) {
+    r.advance();
+    r.pr.commits.nodes[0].commit.statusCheckRollup.state = state;
+    r.pr.latestOpinionatedReviews.nodes.push({
+      id: "b",
+      author: { __typename: "Bot", login: "bot" },
+      state: "CHANGES_REQUESTED",
+      commit: { oid: head },
+    });
+    await r.poll();
+  }
+  assert.equal(r.sent.length, 2);
+  r.pr = fixture(1);
+  await r.poll();
+  assert.ok(r.item().unknown);
+  r.pr = fixture(2, false);
+  r.advance();
+  await r.poll();
+  assert.equal(r.sent.length, 2);
+});
+for (const mode of [
+  "lost",
+  "queued",
+  "malformed",
+  "following",
+  "pause",
+  "off",
+  "unbind",
+  "hold",
+  "foreign",
+  "engine",
+  "group",
+  "billing",
+  "same-provider-different-account",
+  "expired",
+  "unverifiable",
+]) {
+  test("continuous safety " + mode, async () => {
+    const r = await continuous();
+    if (mode === "lost") r.lost = true;
+    if (["queued", "malformed"].includes(mode)) r.wake = mode;
+    if (mode === "following") r.following = true;
+    if (mode === "foreign") r.inspected = "other";
+    if (mode === "engine") r.engine = "claude-code";
+    if (mode === "group") r.group = { auto_switch: true };
+    if (mode === "billing") r.billing = "metered";
+    if (mode === "same-provider-different-account") r.account = "switched";
+    if (mode === "expired") r.age = 181000;
+    if (mode === "unverifiable") r.pr.timelineItems.nodes = [];
+    if (["pause", "off", "unbind"].includes(mode)) await r.run(mode);
+    if (mode === "hold") {
+      r.working = 1;
+      await r.poll();
+      r.working = 0;
+      r.pr = fixture(3);
+    }
+    await r.poll();
+    const uncertain = ["queued", "malformed", "lost"].includes(mode);
+    if (uncertain) assert.ok(r.item().locked);
+    r.boot();
+    r.advance();
+    commit(r, "c");
+    await r.poll();
+    assert.equal(r.sent.length, uncertain ? 1 : 0);
+    if (mode === "following") {
+      assert.equal(r.item().mode, "notify");
+      assert.equal(r.item().problem, "COMPETING");
+    }
+    if (mode === "pause") {
+      assert.ok(r.item().manual);
+      await r.run("resume");
+      await r.poll();
+      assert.equal(r.sent.length, 0);
+    }
+  });
+}
+test("legacy data and settings migration never upgrades a binding or infers a subscription", async () => {
+  const r = rig();
+  r.kv = {
+    foreign: "keep",
+    radar: {
+      revision: 10,
+      items: { 7: { n: 7, bind: { id: "original" } } },
+      events: [],
+      ledger: [],
+      prefs: { reserve: 37, limit: 5, auto: true },
+    },
+  };
+  await r.poll();
+  assert.equal(r.item().mode, "once");
+  assert.equal(r.kv.reserve, 37);
+  assert.equal(r.kv.limit, 5);
+  assert.equal(r.kv.foreign, "keep");
+  assert.equal(r.kv.radar.prefs.reserve, undefined);
+  assert.equal(r.kv.radar.prefs.auto, false);
+  delete r.kv.reserve;
+  assert.equal((await r.run("status")).prefs.reserve, 40);
+});
+test("unified settings, concurrent edits, revision rejection and independent reserves", async () => {
+  const r = rig(),
+    read = (key) => r.ctx.tool({ tool: "read_budget", args: { key } });
+  const write = (key, value, revision) =>
+    r.ctx.tool({ tool: "update_budget", args: { key, value, revision } });
+  const a = await read("reserve");
+  assert.equal(a.value, 40);
+  const b = await write("reserve", 21, a.revision);
+  assert.equal(b.value, 21);
+  assert.equal(
+    (await write("limit", 4, a.revision)).errorCode,
+    "SETTING_REVISION_CHANGED",
+  );
+  const s = await r.ctx.load();
+  r.kv.limit = 8;
+  await assert.rejects(r.ctx.save(s), /REFRESH/);
+  assert.equal(r.kv.limit, 8);
+  for (const [key, v] of [
+    ["claude_reserve", 51],
+    ["antigravity_reserve", 47],
+    ["source", "claude"],
+  ])
+    await write(key, v, (await read(key)).revision);
+  assert.equal((await r.run("status")).prefs.reserve, 51);
+  r.source = "anthropic";
+  r.engine = "claude-code";
+  await r.run("prefs", {
+    source: "claude",
+    reserve: 51,
+    limit: 8,
+    model: (await r.ctx.models())[0],
+    trunk: true,
+  });
+  assert.equal(r.kv.reserve, 21);
+  assert.equal(r.kv.claude_reserve, 51);
+  assert.equal(r.kv.antigravity_reserve, 47);
+  r.kv.source = "antigravity";
+  await r.poll();
+  assert.equal((await r.run("status")).prefs.auto, false);
+  await assert.rejects(
+    r.run("prefs", {
+      source: "antigravity",
+      reserve: 47,
+      limit: 8,
+      model: (await r.ctx.models())[0],
+    }),
+    /SOURCE/,
+  );
+  await assert.rejects(write("limit", 11, (await read("limit")).revision));
+});
+test("Claude Code matching local route can resume with verified spare capacity", async () => {
+  const r = rig();
+  r.engine = "claude-code";
+  r.source = "anthropic";
+  await r.run("watch");
+  await r.run("bind", { mode: "continuous", id: "original" });
+  await r.run("prefs", {
+    source: "claude",
+    provider: "sub",
+    reserve: 52,
+    limit: 2,
+  });
+  r.remaining = 51;
+  r.pr = fixture(2, false);
+  await r.poll();
+  assert.equal(r.sent.length, 0);
+  r.remaining = 55;
+  await r.poll();
+  assert.equal(r.sent.length, 1);
+});
+test("source selection does not imply consent, manual cancellation leaves auto off", async () => {
+  const r = rig();
+  await r.run("saveBudget", { source: "codex", limit: 7, reserve: 20 });
+  const h = await r.ctx.tool({ tool: "radar_health" });
+  assert.equal(h.auto, false);
+  assert.equal(h.choices.length, 3);
+  const call = () =>
+    r.ctx.tool({
+      tool: "enable_mainline",
+      args: { revision: h.revision, provider: "sub", model: "native" },
+    });
+  r.cancel = true;
+  await assert.rejects(call(), /CANCEL/);
+  assert.equal((await r.run("status")).prefs.auto, false);
+  r.cancel = false;
+  assert.equal((await call()).trunk, true);
+  await assert.rejects(call(), /REFRESH/);
+});
+test("decision and wake routes cannot spend a different subscription", async () => {
+  for (const key of ["account", "inspected", "source", "group", "mode"]) {
+    const r = await mainRig();
+    r[key] = "other";
+    await r.poll();
+    assert.equal(r.decisions.length, 0, key);
+  }
+});
+
+test("timeline confirms a complete hold between two polls, never duplicates the release", async () => {
+  const r = await continuous();
+  await r.poll();
+  r.advance();
+  r.pr = fixture(4, false);
+  r.pr.timelineItems.nodes.unshift(fixture(3, true).timelineItems.nodes[0]);
+  await r.poll();
+  assert.equal(r.sent.length, 2);
+  assert.equal(r.item().lastRelease, "edge4");
+  r.boot();
+  r.advance();
+  await r.poll();
+  assert.equal(r.sent.length, 2);
+});
+test("manual release set during pause is not replayed on resume", async () => {
+  const r = await continuous();
+  await r.run("pause");
+  await r.poll();
+  await r.run("resume");
+  await r.poll();
+  r.advance();
+  commit(r, "e");
+  await r.poll();
+  assert.equal(r.sent.length, 0);
+});
+test("stop mode survives restart and does not consume triage budget", async () => {
+  const r = await continuous();
+  await r.run("unbind");
+  r.boot();
+  r.files = [
+    {
+      filename: "apps/mobile/view.ts",
+      patch: "+ readFileSync(file)",
+      deletions: 0,
+      additions: 1,
+    },
+  ];
+  await r.poll();
+  assert.equal(r.sent.length + r.decisions.length, 0);
+  assert.equal(r.item().mode, "notify");
+});
+test("mode change is explicit and cancellation leaves previous choice untouched", async () => {
+  const r = rig();
+  await r.start();
+  r.cancel = true;
+  await assert.rejects(
+    r.run("bind", { id: "original", mode: "continuous" }),
+    /CANCEL/,
+  );
+  assert.equal(r.item().mode, "once");
+  r.cancel = false;
+  await r.run("bind", { id: "original", mode: "continuous" });
+  r.boot();
+  assert.equal(r.item().mode, "continuous");
+});
+test("task-level control rejects changed charge route without touching unrelated sessions", async () => {
+  const r = await continuous();
+  await r.poll();
+  const verdict = async (id, providerId) => {
+    await r.listener({
+      type: "event",
+      name: "will-model-request",
+      hookId: "Q",
+      data: {
+        sessionId: id,
+        route: { providerId, agentKind: "codex", model: "model" },
+      },
+    });
+    return r.events.at(-1).action;
+  };
+  assert.equal(await verdict("original", "sub"), "allow");
+  assert.equal(await verdict("original", "other"), "block");
+  assert.equal(await verdict("ordinary", "other"), "allow");
+});
+test("no unapproved source fallback or feedback URL expansion in packaged docs", () => {
+  const m = JSON.parse(fs.readFileSync("plugin/ghost.json"));
+  assert.deepEqual(
+    m.mcpApps.host.settings.map((x) => x.id),
+    m.agentSettings.map((x) => x.key),
+  );
+  assert.deepEqual(
+    m.mcpApps.host.settings
+      .find((x) => x.id === "source")
+      .options.map((x) => x.value),
+    ["codex", "claude", "antigravity"],
+  );
+  for (const l of ["zh-CN", "en"]) {
+    const doc = fs.readFileSync("plugin/intro/" + l + ".md", "utf8");
+    for (const suffix of ["", "/new/choose"])
+      assert.ok(
+        doc.includes(
+          "(https://github.com/armyja/pr-radar-community/issues" + suffix + ")",
+        ),
+      );
+    assert.doesNotMatch(doc, /makecindy\/cindy\/issues\/new/);
+  }
 });

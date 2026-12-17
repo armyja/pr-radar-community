@@ -54,7 +54,60 @@ async function check() {
           request: async () => ({ context: { locale: "en" } }),
           onHostMessage() {},
           send: async () => ({ ok: true, models: [] }),
-          host: { call: async () => ({ isError: true }) },
+          confirm: async () => ({ ok: true, confirmed: true }),
+          host: {
+            call: async (_, name) => {
+              const answer = {
+                find_pr_sessions: {
+                  sessions: [
+                    { session_id: "demo", status: "active", title: "Review" },
+                  ],
+                },
+                manage_session_prs: {
+                  session_id: "demo",
+                  has_more: false,
+                  associations: [
+                    {
+                      owner: "makecindy",
+                      repo: "cindy",
+                      prNumber: 2,
+                      removedAt: null,
+                    },
+                  ],
+                },
+                list_tasks: {
+                  tasks: [
+                    {
+                      id: "demo",
+                      section: "inbox",
+                      kind: "task",
+                      lastActivityAt: "2026-01-01",
+                    },
+                  ],
+                },
+                get_task_digest: {
+                  session_id: "demo",
+                  phase: "finished",
+                  queued_count: 0,
+                  current_route: {
+                    provider_id: "test",
+                    model: "test",
+                    harness: "codex",
+                    source_kind: "local",
+                    provider_device_id: "local",
+                  },
+                },
+                get_subscription_usage: { scope: "local", accounts: [] },
+              }[name];
+              return answer
+                ? {
+                    content: [
+                      { text: JSON.stringify({ ok: true, ...answer }) },
+                    ],
+                  }
+                : { isError: true };
+            },
+          },
           fetch: async ({ body }) => {
             const list = (...nodes) => ({
               nodes,
@@ -144,6 +197,21 @@ async function check() {
             .waitFor({ state: "visible" });
       await expect(zh ? "我的开放 PR" : "My open PRs");
       await expect(zh ? "CI · 待批准" : "CI · Approval needed");
+      const feedback = "https://github.com/armyja/pr-radar-community/issues";
+      assert.deepEqual(
+        await page
+          .locator("#feedback a")
+          .evaluateAll((links) => links.map((a) => a.href)),
+        [feedback, feedback + "/new/choose"],
+      );
+      for (const path of [
+        feedback + "/new/choose?body=test",
+        feedback + "/4",
+        "https://github.com/makecindy/cindy/issues/new",
+        "https://github.com.evil/",
+      ]) {
+        assert.equal(await page.evaluate((url) => safeLink(url), path), false);
+      }
       const fit = async () =>
         assert.ok(
           await page.evaluate(
@@ -178,12 +246,55 @@ async function check() {
       await expect(zh ? "暂停" : "Pause");
       await page.getByText(zh ? "暂停" : "Pause", { exact: true }).click();
       await expect(zh ? "手动暂停" : "Paused");
+      await page.locator("#view .bar input").first().fill("2");
+      await page.locator("#view button").first().click();
+      const select = page.locator("select[aria-label$='#2']");
+      await select.selectOption({ index: 2 });
+      await page
+        .getByText(zh ? "选择原任务" : "Choose original task", { exact: true })
+        .click();
+      await page
+        .getByText(
+          zh ? "确认 · 持续自动跟进" : "Confirm · Continuous follow-up",
+          { exact: true },
+        )
+        .click();
+      await expect(zh ? "停止跟进，改为仅提醒" : "Stop and notify only");
+      assert.equal(data.radar.items["2"].mode, "continuous");
+      await fit();
+      await page
+        .getByText(zh ? "停止跟进，改为仅提醒" : "Stop and notify only", {
+          exact: true,
+        })
+        .click();
+      await expect(
+        zh ? "仅角标提醒，不唤醒任务。" : "Badges only. No task wake.",
+      );
+      assert.equal(data.radar.items["2"].mode, "notify");
       await fit();
       await page.locator("#tabs button").nth(2).click();
       await expect(zh ? "主干巡检已关闭" : "Mainline off");
       await fit();
       await page.locator("#tabs button").last().click();
       await expect(zh ? "自动工作已关闭" : "Automatic work off");
+      const src = page.locator("#source");
+      assert.equal(await src.locator("option").count(), 3);
+      await src.selectOption({ index: 2 });
+      const enable = page.getByText(zh ? "确认并启用" : "Review & enable", {
+        exact: true,
+      });
+      assert.ok(await enable.isDisabled());
+      await page.locator("#reserve").fill("47");
+      await page
+        .getByText(zh ? "仅保存额度偏好" : "Save preferences only", {
+          exact: true,
+        })
+        .click();
+      await page.waitForFunction(
+        () => !document.getElementById("view").classList.contains("pulse"),
+      );
+      assert.equal(data.antigravity_reserve, 47);
+      assert.equal(data.source, "antigravity");
       await fit();
       assert.deepEqual(errors, []);
       await page.close();
