@@ -1,0 +1,4 @@
+node_modules/
+*.cindy
+.icon-preview.png
+tests/*.png

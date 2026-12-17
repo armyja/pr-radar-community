@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="ui.css" />
+    <title>GitHub</title>
+  </head>
+  <body style="background: transparent">
+    <p id="help"></p>
+    <details id="more" hidden>
+      <summary id="alt">GitHub</summary>
+      <input
+        id="pat"
+        type="password"
+        autocomplete="off"
+        aria-label="GitHub PAT"
+      />
+      <div class="bar">
+        <button id="save"></button><button id="clear"></button>
+      </div>
+      <p id="info" role="status"></p>
+    </details>
+    <script src="settings.js"></script>
+  </body>
+</html>

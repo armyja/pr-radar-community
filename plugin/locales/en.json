@@ -1,0 +1,40 @@
+{
+  "name": "Cindy PR Radar",
+  "description": "A community tool for makecindy/cindy that follows pull requests, pauses during discussion and screens for regressions using spare capacity.",
+  "whenToUse": "See my open makecindy/cindy PRs, discussion holds, CI and human reviews on the latest commit, check Radar capacity or get a repair checklist for a reproduced issue.",
+  "panel": {
+    "title": "Cindy PR Radar"
+  },
+  "network": {
+    "secrets": {
+      "github_token": {
+        "label": "GitHub",
+        "hint": "Prefers GitHub CLI on the host computer."
+      }
+    }
+  },
+  "tools": {
+    "pr_board": {
+      "description": "Read my open makecindy/cindy PRs or watched PRs from api.github.com, six per page. No model calls, dispatch or tracking changes.",
+      "parameters": {
+        "/properties/page": {
+          "description": "Page starting at 1"
+        },
+        "/properties/watched": {
+          "description": "Only PRs followed in the dashboard"
+        }
+      }
+    },
+    "radar_health": {
+      "description": "Read timer, task control, subscription window and native model availability without using model quota."
+    },
+    "repair_brief": {
+      "description": "Read confirmed reproduction evidence and check current head and labels at api.github.com. Returns a repair checklist without dispatching work.",
+      "parameters": {
+        "/properties/number": {
+          "description": "Watched PR number"
+        }
+      }
+    }
+  }
+}

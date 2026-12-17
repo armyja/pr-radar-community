@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 3,
+  "id": "cindy-pr-radar",
+  "minCindyVersion": "0.1.191",
+  "version": "1.0.0",
+  "entry": "main.js",
+  "launch": "resident",
+  "name": "Cindy PR 巡检",
+  "command": "cindy-pr-radar",
+  "description": "社区工具，跟进 makecindy/cindy 的 PR，等待讨论时暂停工作，用空余额度筛查回归线索。",
+  "whenToUse": "查看 makecindy/cindy 我的开放 PR、讨论等待、当前提交的 CI 和人审，检查 Cindy PR 巡检余量或获取已复现问题的修复清单。",
+  "locales": {
+    "en": "locales/en.json",
+    "zh-CN": "locales/zh-CN.json"
+  },
+  "readme": {
+    "en": "intro/en.md",
+    "zh-CN": "intro/zh-CN.md"
+  },
+  "panel": {
+    "title": "Cindy PR 巡检",
+    "position": "tab",
+    "html": "panel.html"
+  },
+  "mobile": {
+    "channels": [
+      "radar-v1"
+    ],
+    "panel": "panel.html"
+  },
+  "settingsHtml": "settings.html",
+  "showTaskPreferences": false,
+  "network": {
+    "hosts": [
+      "api.github.com"
+    ],
+    "secrets": [
+      {
+        "key": "github_token",
+        "source": "gh-cli",
+        "label": "GitHub",
+        "hint": "优先使用执行电脑上的 GitHub CLI 登录。",
+        "inject": {
+          "header": "Authorization",
+          "format": "Bearer {value}",
+          "hosts": [
+            "api.github.com"
+          ]
+        }
+      }
+    ]
+  },
+  "badge": true,
+  "confirm": true,
+  "cindy": {
+    "models": [
+      "decisions"
+    ]
+  },
+  "agent": {
+    "hostTools": [
+      "usage",
+      "github",
+      "history",
+      "handoff"
+    ]
+  },
+  "subscribe": {
+    "hooks": [
+      "will-model-request"
+    ]
+  },
+  "tools": [
+    {
+      "name": "pr_board",
+      "description": "只读查询 api.github.com 上当前登录用户在 makecindy/cindy 的开放 PR，或已关注列表。每页 6 条，无模型调用、派工或跟进变更。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 166,
+            "description": "页码，从 1 开始"
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "仅查面板中已关注的 PR"
+          }
+        }
+      }
+    },
+    {
+      "name": "radar_health",
+      "description": "只读检查巡检时钟、选定任务控制点、订阅窗口和原生模型可用性，不消费模型额度。",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "repair_brief",
+      "description": "从本地读取用户确认的复现记录，并向 api.github.com 复核所关注 PR 的最新提交和标签，返回修复和验证清单，不派工。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "面板中已关注的 PR 编号"
+          }
+        },
+        "required": [
+          "number"
+        ]
+      }
+    }
+  ],
+  "icon": "assets/icon.png"
+}
