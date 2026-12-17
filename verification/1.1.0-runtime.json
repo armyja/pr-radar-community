@@ -1,0 +1,103 @@
+{
+  "hostVersion": "0.1.191",
+  "matchedSource": false,
+  "sourceCheck": {
+    "object": null,
+    "ref": null
+  },
+  "action": "Verified existing 1.1.0 on the original local instance. No reinstall or settings change in this check.",
+  "runtime": [
+    {
+      "id": "cindy-github",
+      "instanceId": "_root__cindy-github",
+      "version": "1.7.32",
+      "enabled": true,
+      "approvalState": "approved",
+      "pageState": "running"
+    },
+    {
+      "id": "pr-radar-community",
+      "instanceId": "_ns__local__pr-radar-community",
+      "version": "1.1.0",
+      "enabled": true,
+      "approvalState": "approved",
+      "pageState": "running"
+    }
+  ],
+  "forgeCheck": {
+    "ok": true,
+    "checked": true,
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.1.0",
+    "authoring": {
+      "pluginIcon": {
+        "source": "bundled",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "已预检当前源码。未生成交付产物或安装插件。"
+  },
+  "health": {
+    "version": "1.1.0",
+    "auto": false,
+    "trunk": false,
+    "used": 0,
+    "activePRs": 0,
+    "timer": true,
+    "guard": true,
+    "lastIssue": "",
+    "heartbeatAdvanced": true
+  },
+  "installedTools": [
+    "pr_board",
+    "radar_health",
+    "repair_brief",
+    "read_budget",
+    "update_budget",
+    "enable_mainline"
+  ],
+  "settings": {
+    "keys": [
+      "source",
+      "reserve",
+      "claude_reserve",
+      "antigravity_reserve",
+      "limit"
+    ],
+    "matchingBetweenPluginAndHost": true,
+    "writes": 0
+  },
+  "simulations": {
+    "selected": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": false,
+      "timedOut": false
+    },
+    "unselected": {
+      "ok": true,
+      "wouldDeliver": false,
+      "resultType": "none",
+      "failure": false,
+      "timedOut": false
+    },
+    "timeoutWithBlock": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": true,
+      "timedOut": true
+    }
+  },
+  "isolatedTests": 77,
+  "isolatedUiVariants": 5,
+  "realPRTaskChanges": 0,
+  "realPRTaskWakes": 0,
+  "submitted": false,
+  "packageSha256": "979d2ca174547f8d904bf2a2b1993a22adefc6515d16903a6c0447e0d74908f7",
+  "iconSha256": "eb94cc0d4a487e2e8f54b308c2e017191f9c6005064457f2dc0d320129460777",
+  "matchedFiles": 12,
+  "verifiedAt": "2026-12-17T16:05:39.703110+00:00"
+}
