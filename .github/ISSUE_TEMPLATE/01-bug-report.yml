@@ -1,0 +1,39 @@
+name: 报告问题 · Report a bug
+description: 看板、额度、标签暂停或任务跟进出现异常。Report unexpected plugin behavior.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Cindy PR 巡检 · Cindy PR Radar**
+        请先[查找已有反馈](https://github.com/armyja/pr-radar-community/issues?q=is%3Aissue)。这是公开页面，请删除账号、私有链接、令牌、对话内容和截图中的个人信息。
+        Search first. This issue is public. Remove secrets and private details.
+  - type: input
+    id: version
+    attributes:
+      label: 插件版本 · Plugin version
+      placeholder: "例如 1.0.0 / Unknown"
+  - type: input
+    id: environment
+    attributes:
+      label: 使用环境 · Environment
+      description: 请写明从手机还是电脑操作，插件运行在哪种系统。Include the viewing device and the host OS.
+      placeholder: "Android → macOS"
+  - type: textarea
+    id: steps
+    attributes:
+      label: 做了什么？ · Steps to reproduce
+      description: 从哪一页开始，点了什么？偶发问题可描述当时的情况。What led to the problem?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际发生了什么？ · What happened?
+      description: 可附打码截图，或简短的错误提示。Redacted screenshots or a short error message are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 你期望看到什么？ · What did you expect?

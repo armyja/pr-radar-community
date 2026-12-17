@@ -1,0 +1,29 @@
+name: 功能建议 · Suggest a feature
+description: 说说你希望插件怎样改进。Tell us what would improve your workflow.
+title: "[建议 / Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Cindy PR 巡检 · Cindy PR Radar**
+        请先[查找已有建议](https://github.com/armyja/pr-radar-community/issues?q=is%3Aissue)。内容公开可见，请勿填写个人信息、私有项目内容或凭据。
+        Check existing suggestions first. This issue is public. Omit private information and credentials.
+  - type: textarea
+    id: need
+    attributes:
+      label: 你想完成什么？ · What are you trying to do?
+      description: 简单描述使用场景和不方便的地方。Describe the situation and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望插件怎样帮你？ · What would help?
+      description: 例如希望增加什么选项、怎样通知或何时暂停。A short example is enough.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充说明 · Anything else?
+      description: 可选。可以描述当前的做法或提供打码的示意图。Optional. Share a workaround or a redacted mockup.
