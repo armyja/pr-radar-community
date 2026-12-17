@@ -1,0 +1,46 @@
+{
+  "version": "1.3.0",
+  "host": {
+    "version": "0.1.191",
+    "publicSourceMatched": false,
+    "verification": "Packaged contracts plus read-only host queries. Official GitHub commit object and tag refs/tags/v0.1.191 returned null."
+  },
+  "scope": "Local development copy. No marketplace submission, no binding, wake, model or task creation by tests.",
+  "tests": {
+    "engine": 106,
+    "ui": 5
+  },
+  "associationsReadOnly": {
+    "seen": 14,
+    "single": 12,
+    "multiple": 2,
+    "none": 0,
+    "unavailable": 0,
+    "navigableIDs": 14
+  },
+  "navigationBoundary": "Mobile link format, button selection, detached links and desktop calls were tested with isolated fixtures. Did not open a real user task.",
+  "preflight": {
+    "ok": true,
+    "checked": true,
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.3.0",
+    "authoring": {
+      "pluginIcon": {
+        "source": "bundled",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "已预检当前源码。未生成交付产物或安装插件。"
+  },
+  "install": {
+    "confirmed": false
+  },
+  "timestamp": "2026-12-18T00:41:26+08:00",
+  "package": {
+    "file": "pr-radar-community-1.3.0.cindy",
+    "sha256": "6673eb546fe8c827f295893592df8f88305edffacb79592c6b32232749e53d31",
+    "iconSHA256": "eb94cc0d4a487e2e8f54b308c2e017191f9c6005064457f2dc0d320129460777",
+    "all12FilesMatchSource": true
+  }
+}
