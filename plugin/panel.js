@@ -11,7 +11,11 @@ let cn = false,
   budgetOn = false,
   viewedSource,
   viewedAcpModel,
-  unread;
+  unread,
+  actionButton,
+  lastOptions,
+  editing = false,
+  receiptTimer;
 const t = (z, e) => (cn ? z : e),
   stamp = (time) =>
     time
@@ -21,6 +25,17 @@ const t = (z, e) => (cn ? z : e),
         })
       : "—";
 const names = {
+  SWITCH: ["切换任务与迟到响应", "Task switching and late results"],
+  DOUBLE: ["重复点击与发送", "Repeated clicks and sends"],
+  SYNC: ["多端同步", "Cross-device sync"],
+  RECONNECT: ["断网重连", "Offline and reconnect"],
+  WAKE: ["休眠恢复", "Resume after sleep"],
+  NO_SIGNAL: ["本轮未发现匹配线索", "No matching leads this round"],
+  SKIPPED: ["来源不满足条件，已跳过", "Source ineligible, skipped"],
+  UNCHANGED: ["模块已检查，跳过重复分析", "Module already reviewed"],
+  REVIEWING: ["等待模块分析结果", "Waiting for module review"],
+  STATIC_ONLY: ["已检查，尚无已验证差异", "Checked, no verified difference"],
+  DIFFERENCE: ["出现对照差异，待复核", "Difference to verify"],
   NAV: [
     "无法打开，请核对任务关联和查看权限",
     "Unable to open. Check the task association and permission.",
@@ -182,7 +197,7 @@ function link(p, title, url, cls) {
 }
 function btn(p, text, fn, cls) {
   const x = el(p, "button", text, cls);
-  x.onclick = () => run(fn);
+  x.onclick = () => run(fn, x);
   return x;
 }
 function bar(p, cls = "") {
@@ -203,19 +218,36 @@ function say(s = "", failure = false) {
   $("status").textContent = s;
   $("status").className = failure ? "error" : "";
 }
-async function run(fn) {
+function flash(message, warning = false) {
+  const node = $("receipt");
+  clearTimeout(receiptTimer);
+  node.className = warning ? "warn" : "";
+  node.textContent = message;
+  node.hidden = false;
+  receiptTimer = setTimeout(() => {
+    node.hidden = true;
+  }, 4500);
+}
+async function run(fn, button) {
   if (busy) return;
   busy = true;
+  actionButton = button;
   view.classList.add("pulse");
   say(t("核对中…", "Checking…"));
   try {
     await fn();
     if (["核对中…", "Checking…"].includes($("status").textContent)) say();
   } catch (e) {
-    say(label(e.message) + " · " + t("刷新后重试", "Refresh to check"), true);
+    const failure =
+      e.message === "CANCEL"
+        ? t("已取消，设置未变", "Cancelled. No changes.")
+        : label(e.message) + " · " + t("刷新后核对", "Refresh to check");
+    say(failure, true);
+    flash(failure, true);
   } finally {
     view.classList.remove("pulse");
     busy = false;
+    actionButton = null;
   }
 }
 function request(op, data = {}) {
@@ -266,6 +298,7 @@ function renderTabs() {
       $("tabs"),
       x,
       async () => {
+        editing = false;
         viewedSource = viewedAcpModel = undefined;
         tab = [0, 1, 3, 2][k];
         page = 1;
@@ -275,10 +308,71 @@ function renderTabs() {
     ),
   );
 }
+function focusReceipt(op) {
+  const target = $(op === "coverage" ? "coverage" : "activeState") || $("view");
+  if (target) {
+    target.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }
+}
 async function update(op, data = {}) {
-  await request(op, data);
+  const feedback = {
+    rulesOnly: t("规则筛查已开启 · 0 token", "Rule checks enabled · 0 tokens"),
+    acpAnalysis: t("ACP 主干分析已开启", "ACP mainline analysis enabled"),
+    acpWakes: t("已允许续接已绑定任务", "Linked task wakes enabled"),
+    prefs: t("AI 已开启", "AI enabled"),
+    off: t("自动工作已停止", "Automation stopped"),
+    stopTrunk: t("主干巡检已暂停", "Mainline paused"),
+    coverage: [
+      t("已切回仅增量", "Recent changes only"),
+      t("已开启深度巡检", "Deep review enabled"),
+      t(
+        "增量、深度和行为巡检已开启",
+        "Recent, deep and behavior checks enabled",
+      ),
+    ][data.level],
+    saveBudget: t("已保存额度偏好", "Preferences saved"),
+  }[op];
+  const button = actionButton;
+  const prior = button?.textContent;
+  if (feedback && button) {
+    button.disabled = true;
+    button.textContent = t("正在处理…", "Working…");
+    button.setAttribute("aria-busy", "true");
+  }
+  let result;
+  try {
+    result = await request(op, data);
+  } finally {
+    if (feedback && button?.isConnected) {
+      button.disabled = false;
+      button.textContent = prior;
+      button.removeAttribute("aria-busy");
+    }
+  }
   viewedSource = viewedAcpModel = undefined;
+  editing = false;
+  if (feedback && result?.prefs && lastOptions && tab >= 2) {
+    // A confirmed write has its own receipt. Do not depend on a later provider refresh for visible success.
+    flash(feedback);
+    const d = { ...lastOptions, ...result, checking: true };
+    view.replaceChildren();
+    if (tab === 2) budgetPanel(d);
+    else mainline(d);
+    focusReceipt(op);
+    try {
+      await refresh();
+    } catch {
+      say(
+        t("已保存。实时状态暂未刷新。", "Saved. Live status needs refresh."),
+        true,
+      );
+      flash(feedback + t(" · 实时状态待刷新", " · Refresh for live status"));
+    }
+    focusReceipt(op);
+    return;
+  }
   await refresh();
+  if (feedback) flash(feedback);
 }
 function select(p, items) {
   const x = el(p, "select");
@@ -677,6 +771,7 @@ function row(r) {
 }
 
 function jumpTab(key) {
+  editing = false;
   viewedSource = viewedAcpModel = undefined;
   tab = key;
   page = 1;
@@ -691,6 +786,161 @@ function analysisLink(parent, d) {
       "multiTask",
     );
 }
+function runningState(d) {
+  const p = d.prefs;
+  if (d.acpPending) return label(d.acpPending);
+  if (d.checking) return t("正在核对运行条件…", "Checking current conditions…");
+  if (p.auto) {
+    const active = d.choices?.find((x) => x.active);
+    if (!active || active.problem)
+      return (
+        t("暂缓使用额度 · ", "Spending paused · ") +
+        label(active?.problem || "QUOTA")
+      );
+  }
+  if (d.trunk?.problem && (p.trunk || p.rulesOnly))
+    return label(d.trunk.problem);
+  if (p.auto && d.used >= p.limit)
+    return t("已达今日上限，等待额度释放", "Rolling limit reached");
+  return p.trunk || p.rulesOnly
+    ? t(
+        "等待下一轮检查，普通任务优先",
+        "Waiting for the next check. Other tasks take priority.",
+      )
+    : t("等待已绑定任务出现变化", "Waiting for a linked PR change");
+}
+function coveragePanel(root, d) {
+  const level = d.prefs.coverage || 0;
+  const box = el(root, "section", null, "box range");
+  box.id = "coverage";
+  el(box, "h3", t("巡检范围", "Coverage"));
+  for (const [i, [title, info]] of [
+    [t("增量", "Recent"), t("查最近合入的代码。", "Check recent changes.")],
+    [
+      t("深度", "Deep"),
+      t(
+        "轮换检查 12 个新旧模块，结合历史版本和关联代码。",
+        "Rotate through 12 modules, related files and earlier versions.",
+      ),
+    ],
+    [
+      t("行为", "Behavior"),
+      t(
+        "用合成数据重放乱序、连点等场景，比较两版结果。",
+        "Compare versions with synthetic event sequences and repeat clicks.",
+      ),
+    ],
+  ].entries()) {
+    const row = el(box, "div", null, "scopeRow");
+    el(row, "strong", title);
+    el(row, "span", info);
+    el(
+      row,
+      "b",
+      level >= i ? t("已开启", "On") : t("未开启", "Off"),
+      level >= i ? "good" : "muted",
+    );
+  }
+  el(
+    box,
+    "p",
+    d.prefs.acpAnalysis
+      ? t(
+          "行为模式可用独立 ACP 任务编写、运行离线测试，可能需要确认。沿用当前额度上限。",
+          "Behavior mode can use a separate ACP task to write and run offline tests. It may ask for permission. Existing limits apply.",
+        )
+      : t(
+          "只运行内置对照，不执行下载的代码。原生决策只能分级。",
+          "Built-in comparisons only. Downloaded code is never executed. Native decisions only rank leads.",
+        ),
+  );
+  if (level !== 2)
+    btn(
+      box,
+      t("开启深度和行为巡检", "Enable deep and behavior checks"),
+      () => update("coverage", { level: 2, configRev: d.configRev }),
+      "primary",
+    );
+  if (level !== 1)
+    btn(
+      box,
+      level === 2
+        ? t("关闭行为，保留深度", "Turn off behavior checks")
+        : t("只加深度巡检", "Add deep review only"),
+      () => update("coverage", { level: 1, configRev: d.configRev }),
+    );
+  if (level > 0)
+    btn(box, t("切回仅增量", "Recent changes only"), () =>
+      update("coverage", { level: 0, configRev: d.configRev }),
+    );
+}
+function activeBudget(d) {
+  const p = d.prefs,
+    box = el(view, "article", null, "enabledCard");
+  box.id = "activeState";
+  box.setAttribute("role", "status");
+  const main = p.trunk;
+  el(
+    box,
+    "h3",
+    main
+      ? t("✓ 主干分析已开启", "✓ Mainline analysis enabled")
+      : t("✓ AI 已开启", "✓ AI enabled"),
+    "good",
+  );
+  const model = p.source === "antigravity" ? p.acpModel : p.model?.id;
+  el(
+    box,
+    "p",
+    { antigravity: "Antigravity ACP", codex: "Codex", claude: "Claude Code" }[
+      p.source
+    ] + (model ? " · " + model : ""),
+  );
+  el(box, "strong", runningState(d));
+  el(
+    box,
+    "p",
+    t("预留 ", "Reserve ") +
+      p.reserve +
+      "% · " +
+      t("过去 24 小时已用 ", "24h usage ") +
+      d.used +
+      " / " +
+      p.limit +
+      t(" 份", " units"),
+  );
+  const row = bar(box);
+  if (main)
+    btn(row, t("暂停主干巡检", "Pause mainline"), () => update("stopTrunk"));
+  btn(row, t("停止自动工作", "Stop automation"), () => update("off"));
+  btn(box, t("查看额度或更改配置", "View quota or edit"), async () => {
+    editing = true;
+    view.replaceChildren();
+    budgetPanel(d);
+    $("configuration")?.scrollIntoView({ block: "start" });
+  });
+  const active = d.choices?.find((r) => r.active);
+  const windows =
+    (active?.acp
+      ? active.models?.find((m) => m.id === model)?.windows
+      : active?.windows) || [];
+  if (windows.length)
+    el(
+      box,
+      "p",
+      t("最近读数 · ", "Last reading · ") +
+        windows
+          .map(
+            (w) =>
+              (w.minutes === 10080
+                ? t("周 ", "Week ")
+                : w.minutes === 300
+                  ? t("5 小时 ", "5h ")
+                  : "") + (w.left == null ? "—" : w.left + "%"),
+          )
+          .join(" · "),
+    );
+}
 function taskSummary(root, d) {
   const p = d.prefs,
     active = p.auto && p.trunk;
@@ -701,6 +951,7 @@ function taskSummary(root, d) {
       : t("关闭", "Off");
   const wake = p.auto && (p.source !== "antigravity" || p.acpWakes);
   const box = el(root, "section", null, "overview");
+  if (tab === 3) box.id = "activeState";
   for (const [title, state, on] of [
     [t("找问题", "Find bugs"), mode, active || p.rulesOnly],
     [
@@ -882,7 +1133,9 @@ function acpPanel(root, d, row) {
     );
     const enable = btn(
       extra,
-      t("确认开启 ACP 主干分析", "Enable ACP mainline analysis"),
+      editing
+        ? t("确认更改主干分析", "Apply mainline changes")
+        : t("确认开启 ACP 主干分析", "Enable ACP mainline analysis"),
       () => update("acpAnalysis", { ...params(), wakes: wake.checked }),
       "primary",
     );
@@ -905,9 +1158,20 @@ function acpPanel(root, d, row) {
 function budgetPanel(d) {
   const current = d.prefs;
   taskSummary(view, d);
-  if (current.auto)
-    btn(view, t("停止自动工作", "Stop automation"), () => update("off"));
-  else {
+  if (current.auto) {
+    if (!editing) {
+      activeBudget(d);
+      pendingAnalysis(view, d);
+      if (current.trunk) coveragePanel(view, d);
+      btn(view, t("查看巡检记录 ›", "View check history ›"), () => jumpTab(3));
+      return;
+    }
+    btn(view, t("返回当前状态", "Back to status"), async () => {
+      editing = false;
+      view.replaceChildren();
+      budgetPanel(d);
+    });
+  } else {
     el(
       view,
       "p",
@@ -926,6 +1190,7 @@ function budgetPanel(d) {
   }
   pendingAnalysis(view, d);
   const box = el(view, "article");
+  box.id = "configuration";
   el(
     box,
     "h3",
@@ -1103,7 +1368,9 @@ function budgetPanel(d) {
       );
       const enable = btn(
         content,
-        t("确认并启用", "Review & enable"),
+        editing
+          ? t("确认更改", "Apply changes")
+          : t("确认并启用", "Review & enable"),
         () =>
           update("prefs", {
             ...params(),
@@ -1156,6 +1423,7 @@ async function refresh() {
     page,
     watched: tab === 1,
   });
+  if (tab >= 2) lastOptions = d;
   view.replaceChildren();
   $("account").textContent =
     (d.viewer ? "@" + d.viewer + " · " : "") +
@@ -1281,7 +1549,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.3.0");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.4.0");
   el(
     help,
     "p",
@@ -1325,8 +1593,8 @@ function mainline(d) {
     view,
     "p",
     t(
-      "检查 Cindy 最近合入的代码，找可能引起功能异常或卡顿的改动。不需要关注 PR。",
-      "Look for possible regressions or slowdowns in recent Cindy changes. No watched PRs required.",
+      "找出可能引起功能异常或卡顿的代码。可检查最近合入的改动，也可轮换复查旧模块。不需要关注 PR。",
+      "Look for potential regressions and slowdowns in recent changes and older modules. No watched PRs required.",
     ),
   );
   taskSummary(view, d);
@@ -1351,8 +1619,8 @@ function mainline(d) {
     "p",
     active
       ? t(
-          "AI 只排优先级。下方线索仍需手动复现。",
-          "AI ranks leads. Verify them manually.",
+          "AI 结果和测试差异仍需人工核实。",
+          "Review AI results and test differences manually.",
         )
       : t(
           "规则筛查会自动找线索、查重并列在下方。AI 可选，只帮你判断先验证哪条。",
@@ -1367,6 +1635,22 @@ function mainline(d) {
       : t("可选 · 设置 AI 分析 ›", "Optional AI setup ›"),
     () => jumpTab(2),
   );
+  if (active || d.prefs.rulesOnly) {
+    el(box, "p", runningState(d));
+    coveragePanel(view, d);
+  }
+  if (z?.lastScope) {
+    const log = el(view, "section", null, "case");
+    el(
+      log,
+      "b",
+      z.lastScope === "deep"
+        ? t("最近一次模块复查", "Latest module review")
+        : t("最近一次增量检查", "Latest incremental check"),
+    );
+    if (z.lastPath) el(log, "p", z.lastPath);
+    if (z.outcome) el(log, "p", label(z.outcome));
+  }
   if (z?.at)
     el(
       view,
@@ -1398,22 +1682,25 @@ function mainline(d) {
     scope,
     "p",
     t(
-      "默认分支近 7 天最新 12 个提交，每轮最多 2 个，每个取前 30 个文件的有限片段。每 30 分钟至多一轮，每 24 小时最多 6 轮。保留 6 条线索，优先保留已复现记录。",
-      "Latest 12 default branch commits from the past week. Two commits per round, up to 30 files each. At most one round per 30 minutes and six per 24 hours. Keeps six leads, favoring verified cases.",
+      "深度模式下增量与模块复查轮流进行。增量看默认分支近 7 天最新 12 个提交，每轮最多 2 个，每个取前 30 个文件的有限片段。每 30 分钟至多一轮，每 24 小时最多 6 轮。保留 6 条线索，优先保留已复现记录。",
+      "Deep mode alternates modules and recent changes. Latest 12 default branch commits from the past week. Two commits per round, up to 30 files each. At most one round per 30 minutes and six per 24 hours. Keeps six leads, favoring verified cases.",
     ),
   );
   if (!z?.leads?.length) return;
-  for (const confirmed of [false, true]) {
-    const list = (z?.leads || []).filter((l) => !!l.proof === confirmed);
-    el(
-      view,
-      "h2",
-      (confirmed
-        ? t("人工已复现", "User reproduced")
-        : t("待核实", "Unverified")) +
-        " · " +
-        list.length,
-    );
+  const group = (l) =>
+    l.proof
+      ? 1
+      : l.deep && !l.replay && !l.signal && l.result !== "repro"
+        ? 2
+        : 0;
+  for (const [k, title] of [
+    t("待核实", "Unverified"),
+    t("人工已复现", "User reproduced"),
+    t("其他检查记录", "Other checks"),
+  ].entries()) {
+    const list = z.leads.filter((l) => group(l) === k);
+    if (!list.length) continue;
+    el(view, "h2", title + " · " + list.length);
     for (const l of list) {
       const a = el(view, "article");
       el(
@@ -1428,10 +1715,92 @@ function mainline(d) {
               : t("代码对照", "Code comparison")),
       );
       el(a, "p", l.path);
+      if (l.deep) {
+        el(
+          a,
+          "p",
+          l.complete
+            ? t("深度 · 已读取完整文件", "Deep · full file read")
+            : t("深度 · 仅限上下文片段", "Deep · partial context"),
+        );
+        if (l.related)
+          link(
+            a,
+            t("关联文件 · ", "Related · ") + l.related,
+            "https://github.com/makecindy/cindy/blob/" +
+              l.tip +
+              "/" +
+              l.related +
+              "#L1",
+          );
+        if (l.noBase)
+          el(
+            a,
+            "p",
+            t(
+              "父版本未找到同路径文件，需另找对照。",
+              "No prior file at that path. Supply a separate control.",
+            ),
+            "warn",
+          );
+      }
+      if (l.taskId)
+        btn(a, t("打开这次分析的任务 ›", "Open this analysis task ›"), () =>
+          request("openAnalysis", { id: l.taskId }),
+        );
+      if (l.replay) {
+        const block = el(a, "div", null, "replay");
+        el(
+          block,
+          "strong",
+          t("模拟重放 · 需人工复核", "Synthetic replay · verify manually"),
+        );
+        el(
+          block,
+          "p",
+          t(
+            "输入 · 旧规则 → 新规则。未运行真实客户端。",
+            "Input · prior → current. Client not executed.",
+          ),
+        );
+        const output = el(
+          block,
+          "pre",
+          l.replay.trials
+            .map((v) => v.input + " · " + v.base + " → " + v.current)
+            .join("\n"),
+        );
+        btn(block, t("重跑对照 · 0 token", "Replay · 0 tokens"), async () => {
+          const result = await request("replay", { key: l.key });
+          output.textContent = result.trace;
+          flash(
+            t("重放完成，差异数 ", "Replay differences · ") +
+              result.differences,
+          );
+        });
+      }
+      if (l.report) {
+        const report = el(a, "div", null, "case");
+        el(
+          report,
+          "b",
+          l.report.ran
+            ? t("AI 报告已测试 · 待复核", "AI reports a run · verify")
+            : t("AI 静态研判 · 未实测", "AI review · not tested"),
+        );
+        for (const [name, key] of [
+          [t("步骤", "Steps"), "steps"],
+          [t("对照", "Control"), "control"],
+          [t("结果", "Result"), "observed"],
+          [t("影响", "Impact"), "impact"],
+        ])
+          el(report, "p", name + " · " + l.report[key]);
+      }
       for (const [oid, no, excerpt] of [
         [l.base, l.oldLine, l.before],
         [l.head, l.line, l.after],
       ]) {
+        if (oid === l.base && l.noBase) continue;
         const path = l.path.split("/").map(encodeURIComponent).join("/");
         link(
           a,
@@ -1480,7 +1849,9 @@ function mainline(d) {
         const fields = [
           t("环境、步骤和输入", "Environment, steps and inputs"),
           t("目标提交行为或测量值", "Target behavior or measurement"),
-          t("父提交同条件对照", "Control on parent"),
+          l.noBase
+            ? t("独立可靠对照及预期", "Independent control and expectation")
+            : t("父提交同条件对照", "Control on parent"),
           t("影响、预期和查重结果", "Impact, expectation and duplicate check"),
         ].map((label) => {
           const v = el(el(b, "label", label), "textarea");

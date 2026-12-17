@@ -8,6 +8,22 @@ Mine and Watching put open PRs without discussion holds first, before paginating
 
 Find bugs checks recent changes. Enable just the rule checks to collect leads. AI setup controls optional subscription use. PR wakes also need an explicit per-PR binding.
 
+### Check what is running
+
+Confirmation replaces the activation form with an enabled state, model, usage, waiting reason and pause controls. A message near the bottom confirms the change. Enabled checks wait for valid quota and an idle computer. Use View quota or edit to change configuration.
+
+### Expand coverage
+
+Existing settings keep the incremental scope. In Find bugs or AI setup, choose Enable deep and behavior checks and confirm, or add only deep review. Check the scope again after pausing mainline or changing AI configuration. Stop an accepted run in its own task.
+
+- Recent checks sample two of the latest 12 commits from the last seven days.
+- Deep rounds alternate with recent checks. Each visits one of 12 public mobile or desktop module entry files, including older code. It compares file history with the parent and reads one eligible same-directory import if available. Files must be non-binary and at most 24 KB. Current, prior and related context sent to the model is capped at 15000, 6500 and 4800 characters respectively. Some sensitive lines are filtered. Coverage is partial.
+- Behavior checks replay recognized changes to predicates with synthetic events for late results, repeated clicks, reconnects, sleep and resume, concurrent edits and thresholds. Built-in comparisons never execute downloaded source. Replay is model-free.
+
+Rules alone create no tasks. Native decisions can rank candidates. With separately confirmed coverage, ACP uses a dedicated Review task for static inspection or a Replay task for writing and running offline tests with synthetic inputs. These ordinary ask-permission tasks may need approval. A separate workspace provides no OS-level isolation. Test reports and differences require manual verification before a repair checklist can be generated.
+
+All scopes share a limit of one round per 30 minutes and six per rolling day. One model unit per round at most, using existing limits and reserves. Unknown quota blocks automatic model use.
+
 ### Totals and independent mainline checks
 
 Mine counts all your open PRs in the repository. Watching covers the entire watch list. Only open PRs on hold count, once per PR. An unavailable count displays a dash.
@@ -18,7 +34,7 @@ In AI setup, choose Antigravity and a specific model to inspect its subscription
 
 Refresh reads the latest snapshot available to Cindy. If stale, view usage in an existing Antigravity task and refresh here. Each window must have a reading less than three minutes old, a remaining percentage above the reserve and a valid reset time. When busy or waiting for fresh readings, enabled checks retry on the next poll without using a scan slot.
 
-Only after you choose Enable ACP mainline analysis and confirm, a new lead with sufficient quota and an idle host can create or reuse one visible Cindy PR Radar · Mainline task per selected model. Each delivery costs one unit. Full-turn token use cannot be capped. The task has an isolated working directory and ordinary ask permissions. It is instructed to classify public snippets without using tools. Uncertain receipts block more analysis without resending. Pause under Find bugs. Stop an accepted run in the task itself. Matching PR wakes require separate opt-in and previous binding.
+For recent changes, only after you choose Enable ACP mainline analysis and confirm, a new lead with sufficient quota and an idle host can create or reuse one visible Cindy PR Radar · Mainline task per selected model. Each delivery costs one unit. Full-turn token use cannot be capped. The task has an isolated working directory and ordinary ask permissions. It is instructed to classify public snippets without using tools. Uncertain receipts block more analysis without resending. Pause under Find bugs. Stop an accepted run in the task itself. Matching PR wakes require separate opt-in and previous binding.
 
 ### After a discussion hold
 
@@ -36,14 +52,14 @@ AI setup lists Codex, Claude Code and Antigravity. An ACP route or Gemini API al
 
 Model use starts off. Enable spare capacity in the dashboard. Radar checks verifiable local subscription windows, keeps a reserve and yields to working tasks. One native decision or one wake counts as one unit against a rolling 24-hour cap. Units cannot cap token use within a resumed task. Manual triage remains available when quota is unknown. No automatic paid fallback.
 
-Only public check names, paths and change signals go to the selected decision model. Task lists, links and summaries verify identity and availability. Radar never forwards task history. Evidence stays on this computer. Never enter secrets. Copy the repair checklist for review in the original task after reproducing the issue.
+Only public code, file paths, check names and change signals go to the selected decision model. Task lists, links and summaries verify identity and availability. Radar never forwards task history. Evidence stays on this computer. Never enter secrets. Copy the repair checklist for review in the original task after reproducing the issue.
 
 ### Independent mainline checks
 
-Choose a local native subscription decision model in AI setup. Enable mainline and confirm. Open Find bugs for code excerpts, parent comparisons and possible duplicates. Up to six rounds per rolling day, at most once per half hour. Each round samples up to two of the latest 12 commits from the past week, up to 30 files per commit. At most one decision per round within the shared unit limit. Only short public code snippets go to the chosen model. Insufficient quota stops model-based scanning. Record a reproduction and impact before copying a checklist. No automatic code changes or posts.
+Choose a local native subscription decision model in AI setup. Enable mainline and confirm. Open Find bugs for code excerpts, parent comparisons and possible duplicates. Up to six rounds per rolling day, at most once per half hour. Each incremental round samples up to two of the latest 12 commits from the past week, up to 30 files per commit. At most one decision per round within the shared unit limit. Recent checks send short public code excerpts. Insufficient quota stops model-based scanning. Record a reproduction and impact before copying a checklist. No automatic code changes or posts.
 
 Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard. Separate manual allocations require confirmation and can incur charges.
 
-### Plugin feedback · v1.3.0
+### Plugin feedback · v1.4.0
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.

@@ -83,7 +83,7 @@ async function check() {
             readMessages() {},
           },
           send: async () => ({ ok: true, models: [] }),
-          confirm: async () => ({ ok: true, confirmed: true }),
+          confirm: async () => ({ ok: true, confirmed: !window.fixtureCancel }),
           host: {
             call: async (_, name, args) => {
               const answer = {
@@ -101,7 +101,7 @@ async function check() {
                     args.agentKind === "acp" ? "quota" : "subscription",
                   quota: {
                     updatedAt: Date.now(),
-                    status: "available",
+                    status: window.fixtureStale ? "stale" : "available",
                     windows: [
                       {
                         remainingPercent: 62,
@@ -446,6 +446,15 @@ async function check() {
         .click();
       await expect(zh ? "暂停主干巡检" : "Pause mainline");
       assert.equal(data.radar.prefs.rulesOnly, true);
+      assert.equal(
+        await page
+          .getByText(
+            zh ? "开启规则筛查 · 0 token" : "Enable rule checks · 0 tokens",
+            { exact: true },
+          )
+          .count(),
+        0,
+      );
       await expect(zh ? "仅规则筛查 · 0 token" : "Rules only · 0 tokens");
       if (process.env.PREVIEW && zh)
         await page.screenshot({
@@ -465,8 +474,80 @@ async function check() {
           exact: true,
         })
         .click();
+      await page.setViewportSize({ width, height: width <= 400 ? 586 : 690 });
+      await startAcp.scrollIntoViewIfNeeded();
+      const settled = () =>
+        page.waitForFunction(
+          () => !document.querySelector("#view").classList.contains("pulse"),
+        );
+      await page.evaluate(() => {
+        window.fixtureCancel = true;
+      });
+      await startAcp.click();
+      await settled();
+      assert.equal(data.radar.prefs.acpAnalysis || false, false);
+      assert.ok(await startAcp.isEnabled());
+      assert.ok(
+        (await page.locator("#receipt").innerText()).includes(
+          zh ? "已取消" : "Cancelled",
+        ),
+      );
+      await page.evaluate(() => {
+        window.fixtureCancel = false;
+      });
       await startAcp.click();
       await expect(zh ? "停止自动工作" : "Stop automation");
+      await settled();
+      assert.equal(await startAcp.count(), 0);
+      assert.ok(
+        (await page.locator("#receipt").innerText()).includes(
+          zh ? "已开启" : "enabled",
+        ),
+      );
+      const visible = async (selector) =>
+        assert.ok(
+          await page.locator(selector).evaluate((el) => {
+            const b = el.getBoundingClientRect();
+            return b.top >= -1 && b.bottom < window.innerHeight + 1;
+          }),
+          selector,
+        );
+      await visible("#activeState h3");
+      await visible("#activeState .bar button:first-child");
+      if (process.env.PREVIEW && zh)
+        await page.screenshot({ path: "tests/enabled-" + theme + ".png" });
+      await page.locator("#coverage button").first().click();
+      await settled();
+      assert.equal(data.radar.prefs.coverage, 2);
+      assert.ok(
+        (await page.locator("#receipt").innerText()).includes(
+          zh ? "行为" : "behavior",
+        ),
+      );
+      await visible("#coverage h3");
+      assert.equal(await page.locator("#coverage .scopeRow b.good").count(), 3);
+      if (process.env.PREVIEW && zh)
+        await page.screenshot({ path: "tests/coverage-" + theme + ".png" });
+      await page.evaluate(() => {
+        window.fixtureStale = true;
+      });
+      await page.locator("#refresh").click();
+      await settled();
+      assert.equal(await startAcp.count(), 0);
+      assert.ok(
+        (await page.locator("#activeState").innerText()).includes(
+          zh ? "过期" : "stale",
+        ),
+      );
+      await page.locator("#activeState > button").click();
+      await expect(zh ? "确认更改主干分析" : "Apply mainline changes");
+      assert.ok(await page.locator("#acpModel").isVisible());
+      await page
+        .getByText(zh ? "返回当前状态" : "Back to status", { exact: true })
+        .click();
+      await settled();
+      assert.equal(await startAcp.count(), 0);
+      await fit();
       assert.equal(data.radar.prefs.acpAnalysis, true);
       assert.equal(data.radar.prefs.acpWakes, false);
       assert.ok(!data.radar.acpTask);
@@ -475,6 +556,7 @@ async function check() {
         .click();
       await expect(zh ? "不用 AI 也能找问题 ›" : "Find bugs without AI ›");
       await fit();
+      assert.ok(!data.radar.prefs.coverage);
       assert.deepEqual(errors, []);
       await page.close();
       console.log("PASS", lang, theme, width);

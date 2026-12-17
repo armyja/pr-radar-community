@@ -1,0 +1,276 @@
+{
+  "version": "1.4.0",
+  "hostVersion": "0.1.191",
+  "matchingSourceAvailable": false,
+  "verificationBasis": "Shipped contracts, public read-only repository queries, installed plugin tool receipts, isolated engine and browser fixtures.",
+  "preflight": {
+    "ok": true,
+    "checked": true,
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.4.0",
+    "authoring": {
+      "pluginIcon": {
+        "source": "bundled",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "已预检当前源码。未生成交付产物或安装插件。"
+  },
+  "install": {
+    "ok": true,
+    "action": "updated",
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.4.0",
+    "enabled": true,
+    "instanceId": "_ns__local__pr-radar-community",
+    "namespace": "local",
+    "publishTargets": [
+      "public"
+    ],
+    "authoring": {
+      "pluginIcon": {
+        "source": "bundled",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "插件已完成校验、打包和原位更新；原有启用状态、配置与数据保持不变。"
+  },
+  "runtime": [
+    {
+      "id": "cindy-antigravity-acp",
+      "instanceId": "_root__cindy-antigravity-acp",
+      "version": "0.9.6",
+      "enabled": true,
+      "approvalState": "approved",
+      "pageState": "running"
+    },
+    {
+      "id": "cindy-github",
+      "instanceId": "_root__cindy-github",
+      "version": "1.7.32",
+      "enabled": true,
+      "approvalState": "approved",
+      "pageState": "running"
+    },
+    {
+      "id": "pr-radar-community",
+      "instanceId": "_ns__local__pr-radar-community",
+      "version": "1.4.0",
+      "enabled": true,
+      "approvalState": "approved",
+      "pageState": "running"
+    }
+  ],
+  "runtimeState": {
+    "version": "1.4.0",
+    "settingsRetained": true,
+    "configurationRetained": true,
+    "acpAnalysis": true,
+    "acpWakes": false,
+    "coverage": 0,
+    "watched": 0,
+    "used": 0,
+    "guard": true,
+    "timer": true,
+    "quotaState": "stale"
+  },
+  "board": {
+    "rows": [
+      {
+        "page": 1,
+        "total": 14,
+        "heldTotal": 14,
+        "pageItems": 6,
+        "heldOnPage": 6,
+        "hasTask": 6,
+        "multiple": 1,
+        "unavailable": 0,
+        "leakedTitles": 0
+      },
+      {
+        "page": 2,
+        "total": 14,
+        "heldTotal": 14,
+        "pageItems": 6,
+        "heldOnPage": 6,
+        "hasTask": 6,
+        "multiple": 1,
+        "unavailable": 0,
+        "leakedTitles": 0
+      },
+      {
+        "page": 3,
+        "total": 14,
+        "heldTotal": 14,
+        "pageItems": 2,
+        "heldOnPage": 2,
+        "hasTask": 2,
+        "multiple": 0,
+        "unavailable": 0,
+        "leakedTitles": 0
+      }
+    ],
+    "unique": 14,
+    "runOrderValid": true
+  },
+  "tests": {
+    "engine": 129,
+    "ui": 5,
+    "mobileHeights": [
+      586,
+      844
+    ],
+    "coverage": [
+      "confirm, cancel, pending, disabled state, replacement of activation control",
+      "current and parent code, stale result ordering, repeated submission, replayed acknowledgement, deadline, simultaneous sync, numeric threshold",
+      "separate static and behavioral tasks, held sources, quota, busy, stop, missing or uncertain delivery, multiple languages and themes"
+    ]
+  },
+  "controlPointSimulations": {
+    "selected": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": false,
+      "timedOut": false
+    },
+    "notSelected": {
+      "ok": true,
+      "wouldDeliver": false,
+      "resultType": "none",
+      "failure": false,
+      "timedOut": false
+    },
+    "timeout": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": true,
+      "timedOut": true
+    }
+  },
+  "repositoryProbe": {
+    "count": 12,
+    "files": [
+      {
+        "path": "apps/desktop/src/renderer/state/conversationSearchRequest.ts",
+        "available": true,
+        "bytes": 1535,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": true,
+        "singleParent": true
+      },
+      {
+        "path": "apps/desktop/src/renderer/hooks/useSessionBinding.ts",
+        "available": true,
+        "bytes": 2656,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": false,
+        "singleParent": true
+      },
+      {
+        "path": "apps/mobile/src/chat/useChatOutboxDelivery.ts",
+        "available": true,
+        "bytes": 11091,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": false,
+        "singleParent": true
+      },
+      {
+        "path": "apps/mobile/src/session/sessionSyncErrorRecovery.ts",
+        "available": true,
+        "bytes": 401,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": true,
+        "singleParent": true
+      },
+      {
+        "path": "apps/mobile/src/session/homeDeviceSync.ts",
+        "available": true,
+        "bytes": 6000,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": true,
+        "singleParent": true
+      },
+      {
+        "path": "apps/mobile/src/session/composerPressFallback.ts",
+        "available": true,
+        "bytes": 2086,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": true,
+        "singleParent": true
+      },
+      {
+        "path": "apps/mobile/src/session/sessionMessageWindowSync.ts",
+        "available": true,
+        "bytes": 2777,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": true,
+        "singleParent": true
+      },
+      {
+        "path": "apps/mobile/src/session/usePendingSendActions.ts",
+        "available": true,
+        "bytes": 11764,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": false,
+        "singleParent": true
+      },
+      {
+        "path": "apps/mobile/src/session/queueEditLifecycle.ts",
+        "available": true,
+        "bytes": 1985,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": false,
+        "singleParent": true
+      },
+      {
+        "path": "apps/mobile/src/chat/chatServerSubscription.ts",
+        "available": true,
+        "bytes": 5983,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": false,
+        "singleParent": true
+      },
+      {
+        "path": "apps/desktop/src/renderer/hooks/useSessionPausedQueue.ts",
+        "available": true,
+        "bytes": 367,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": true,
+        "singleParent": true
+      },
+      {
+        "path": "apps/desktop/src/renderer/state/pendingFirstMessage.ts",
+        "available": true,
+        "bytes": 7228,
+        "isComplete": true,
+        "hasParent": true,
+        "olderThanWeek": false,
+        "singleParent": true
+      }
+    ],
+    "scope": "Read-only checks of public paths at the default branch. Older than 2026-12-10 counted conservatively. No source text retained."
+  },
+  "limits": "No live task writes, AI spending or PR bindings during tests. Real ACP test execution and physical phone interactions are unverified. No marketplace operation.",
+  "package": {
+    "file": "pr-radar-community-1.4.0.cindy",
+    "sha256": "f1227c05a417d4800eabd7e1af0da6db1bb4b01f836300b91a345f356bad1b1d",
+    "iconSHA256": "eb94cc0d4a487e2e8f54b308c2e017191f9c6005064457f2dc0d320129460777",
+    "all12FilesMatchSource": true
+  },
+  "timestamp": "2026-12-18T01:04:29+08:00"
+}

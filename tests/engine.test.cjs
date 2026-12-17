@@ -1678,3 +1678,344 @@ test("analysis navigation opens an existing owned task using the originating mob
   assert.equal(r.deliveries.length, 1);
   assert.equal(r.sent.length, 0);
 });
+
+async function extendedRig(mode = "acp", level = 2) {
+  const r = mode === "acp" ? await analysisRig() : await mainRig();
+  if (mode === "acp") await r.enable();
+  if (mode === "rules") {
+    await r.run("off");
+    await r.run("rulesOnly");
+  }
+  r.ext = async (level) =>
+    r.run("coverage", { level, configRev: (await r.run("status")).configRev });
+  r.prior =
+    "import {choose} from './helper';\nif (id === current) render(data);";
+  r.current = "import {choose} from './helper';\nrender(data);";
+  r.modQueries = [];
+  r.history[0].committedDate = new Date(r.clock - 100 * 86400000).toISOString();
+  r.graph = (q) => {
+    const data = {
+      viewer: { id: "u1", login: "x" },
+      repository: {},
+      search: { nodes: r.dupes.map((number) => ({ number })) },
+    };
+    const neighbor = q.includes("helper.ts");
+    if (q.includes("defaultBranchRef")) {
+      const c = structuredClone(r.history[0]);
+      if (q.includes("path:")) r.modQueries.push(q);
+      if (
+        r.blockModule ||
+        (neighbor && r.blockRelated) ||
+        (r.lateHold && r.modQueries.length >= 3)
+      )
+        c.associatedPullRequests.nodes = [
+          {
+            number: 7,
+            state: "MERGED",
+            labels: {
+              nodes: [{ name: "awaiting-discussion" }],
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        ];
+      data.repository.defaultBranchRef = {
+        name: "main",
+        target: {
+          oid:
+            r.newTip && r.modQueries.length > 2
+              ? "f".repeat(40)
+              : "d".repeat(40),
+          history: { nodes: [c] },
+        },
+      };
+    }
+    if (q.includes("current:object")) {
+      const blob = (text, id) => ({
+        oid: id.repeat(40),
+        byteSize: text.length,
+        isTruncated: !!r.truncated,
+        isBinary: false,
+        text,
+      });
+      data.repository.current = blob(
+        neighbor ? "export function choose(v){ return v; }" : r.current,
+        "e",
+      );
+      data.repository.prior = r.noBase ? null : blob(r.prior, "c");
+    }
+    return data;
+  };
+  if (level) await r.ext(level);
+  return r;
+}
+test("existing ACP approval alone does not authorize broader tests", async () => {
+  const r = await extendedRig("acp", 0);
+  await r.poll();
+  assert.equal(r.modQueries.length, 0);
+  assert.equal(r.created.length, 0);
+  r.cancel = true;
+  await assert.rejects(r.ext(2), /CANCEL/);
+  assert.equal(r.kv.radar.prefs.coverage, undefined);
+  await assert.rejects(
+    r.run("coverage", { level: 2, configRev: "old" }),
+    /REFRESH/,
+  );
+});
+test("older code, import and baseline reach only the confirmed isolated ACP route, output remains unverified", async () => {
+  const r = await extendedRig();
+  await r.poll();
+  assert.equal(r.created.length, 1);
+  assert.equal(r.created[0].permissionMode, "ask");
+  assert.equal(r.created[0].isolatedWorkspace, true);
+  assert.match(r.created[0].title, /Replay/);
+  assert.equal(r.deliveries.length, 1);
+  const prompt = r.deliveries[0].text;
+  assert.match(prompt, /offline pure-logic regression test/);
+  assert.match(prompt, /function choose/);
+  assert.match(prompt, /id === current/);
+  assert.equal(r.kv.radar.ledger.length, 1);
+  const item = () => r.kv.radar.trunk.leads[0];
+  assert.equal(item().deep, true);
+  assert.equal(item().taskId, "own-analysis");
+  assert.equal(item().replay.trials[1].current, "A");
+  assert.equal(item().replay.trials[1].base, "B");
+  assert.ok(!JSON.stringify(r.kv).includes("export function choose"));
+  assert.equal((await r.run("replay", { key: item().key })).differences, 2);
+  r.tasks.readMessages = async () => ({
+    messages: [
+      {
+        role: "assistant",
+        id: "correct",
+        text: JSON.stringify({
+          verdict: "repro",
+          ran: true,
+          steps: "resolve BA",
+          control: "B",
+          observed: "A",
+          impact: "stale display",
+        }),
+      },
+    ],
+  });
+  r.boot();
+  await r.poll();
+  assert.equal(item().report.verdict, "repro");
+  assert.equal(item().proof, undefined);
+  await assert.rejects(r.run("trunkBrief", { key: item().key }), /PROOF/);
+  assert.equal(r.deliveries.length, 1);
+  assert.equal(r.sent.length, 0);
+});
+test("static ACP review gets bounded context but no instruction to write or run a test", async () => {
+  const r = await extendedRig("acp", 1);
+  r.current += "\nconst password = 'must_not_leave';\n" + "a ".repeat(9000);
+  await r.poll();
+  assert.match(r.deliveries[0].text, /Static review only/);
+  assert.ok(!r.deliveries[0].text.includes("must_not_leave"));
+  assert.equal(r.kv.radar.trunk.leads[0].complete, false);
+  assert.equal(r.kv.radar.trunk.leads[0].replay, undefined);
+  assert.equal(r.created[0].title, "Cindy PR Radar · Review");
+});
+test("rules replay an old task-switch race without any AI or paid model, including after restart", async () => {
+  const r = await extendedRig("rules");
+  r.boot();
+  r.calls = [];
+  await r.poll();
+  assert.equal(r.kv.radar.trunk.leads[0].kind, "SWITCH");
+  assert.equal(r.kv.radar.trunk.outcome, "DIFFERENCE");
+  assert.equal(
+    r.decisions.length + r.sent.length + r.kv.radar.ledger.length,
+    0,
+  );
+  assert.ok(!r.calls.includes("get_subscription_usage"));
+  await r.ext(0);
+  assert.equal(r.kv.radar.prefs.coverage, 0);
+  await r.run("stopTrunk");
+  await assert.rejects(r.ext(1), /REFRESH/);
+});
+test("fresh native subscription uses one decision for an old module and does not launch ACP", async () => {
+  const r = await extendedRig("native");
+  await r.poll();
+  assert.equal(r.decisions.length, 1);
+  assert.ok(r.decisions[0].state.related.text.includes("choose"));
+  assert.equal(r.kv.radar.ledger.length, 1);
+  assert.equal(r.sent.length, 0);
+});
+test("alternates incremental and old modules, fixed cadence and cursor survive restart", async () => {
+  const r = await extendedRig("rules");
+  await r.poll();
+  const z = () => r.kv.radar.trunk;
+  const p = z().lastPath;
+  await r.poll();
+  assert.equal(z().runs.length, 1);
+  r.clock += 1800001;
+  r.boot();
+  await r.poll();
+  assert.equal(z().lastScope, "incremental");
+  r.clock += 1800001;
+  await r.poll();
+  assert.equal(z().lastScope, "deep");
+  assert.notEqual(z().lastPath, p);
+  assert.equal(z().moduleCursor, 2);
+  r.kv.radar.trunk.moduleCursor = 0;
+  r.kv.radar.trunk.nextDeep = true;
+  r.clock += 1800001;
+  await r.poll();
+  assert.equal(z().outcome, "UNCHANGED");
+});
+for (const reason of [
+  "busy",
+  "quota",
+  "held",
+  "lateHold",
+  "newTip",
+  "duplicate",
+  "stale",
+  "truncated",
+  "stop",
+  "mismatch",
+  "unknownAck",
+])
+  test("extended safeguards " + reason, async () => {
+    const r = await extendedRig();
+    if (reason === "busy") r.working = 1;
+    if (reason === "quota")
+      r.acp["model-x"].quota.windows[0].remainingPercent = 40;
+    if (reason === "stale") r.clock += 180001;
+    if (reason === "held") r.blockModule = true;
+    if (reason === "duplicate") r.dupes = [256];
+    if (reason === "stop") await r.run("stopTrunk");
+    if (reason === "mismatch")
+      r.newRoute = { agentKind: "acp", providerId: "api", model: "model-x" };
+    if (reason === "unknownAck") r.loseAck = true;
+    r[reason] = true;
+    await r.poll();
+    if (reason === "unknownAck") {
+      r.boot();
+      await r.poll();
+      assert.equal(r.deliveries.length, 1);
+      assert.equal(r.kv.radar.ledger.length, 1);
+      assert.equal((await r.run("options")).acpPending, "ACP_LOCK");
+    } else {
+      assert.equal(r.deliveries.length, 0);
+      assert.equal(r.kv.radar.ledger.length, 0);
+    }
+    if (["quota", "busy", "stop", "stale"].includes(reason))
+      assert.equal(r.modQueries.length, 0);
+    assert.equal(r.sent.length + r.decisions.length, 0);
+  });
+test("never include a held related file or arbitrary external path", async () => {
+  const r = await extendedRig();
+  r.blockRelated = true;
+  await r.poll();
+  assert.ok(!r.deliveries[0].text.includes("function choose"));
+  assert.equal(
+    r.ctx.neighbor(
+      "apps/mobile/src/a.ts",
+      "import foo from '../../credentials'",
+    ),
+    undefined,
+  );
+  assert.equal(
+    r.ctx.neighbor("apps/mobile/src/a.ts", "import foo from './login'"),
+    undefined,
+  );
+});
+test("comparison checks changed threshold, double press and late arrival, rejects unrelated and executable text", () => {
+  const r = rig();
+  assert.equal(
+    r.ctx.replayPair("if (busy) return;", "submit(item);").trials[1].current,
+    2,
+  );
+  const diff = r.ctx.replayPair("if (n < 10)", "if (n <= 10)");
+  assert.equal(diff.trials.filter((t) => t.current !== t.base).length, 1);
+  assert.equal(r.ctx.replayPair("if (n < 10)", "if (other <= 10)"), undefined);
+  assert.equal(
+    r.ctx.replayPair("if (id === current) render(data);", "eval(data)"),
+    undefined,
+  );
+  const x = r.ctx.example(
+    [
+      {
+        filename: "apps/mobile/src/ui.ts",
+        status: "modified",
+        patch:
+          "@@ -2,1 +2,1 @@\n-if (id === current) render(data);\n+render(data);",
+      },
+    ],
+    true,
+  );
+  assert.equal(x.kind, "SWITCH");
+  assert.equal(x.replay.trials[0].current, "B");
+});
+test("malformed or unsupported claims never count as confirmed reproduction", () => {
+  const r = rig(),
+    sample = {
+      verdict: "repro",
+      ran: false,
+      steps: "input",
+      observed: "A",
+      control: "B",
+      impact: "screen",
+    };
+  assert.equal(r.ctx.parseAudit("repro"), undefined);
+  assert.equal(r.ctx.parseAudit(JSON.stringify(sample)).verdict, "uncertain");
+  assert.equal(
+    r.ctx.parseAudit(JSON.stringify({ ...sample, ran: true, control: "A" }))
+      .verdict,
+    "uncertain",
+  );
+  assert.equal(
+    r.ctx.parseAudit(
+      JSON.stringify({ ...sample, steps: "https://example.invalid" }),
+    ),
+    undefined,
+  );
+});
+
+test("offline receipt replay, resume deadline and sync ordering compare the extracted predicates", () => {
+  const ctx = rig().ctx;
+  const replay = (a, b) => ctx.findReplay(a, b).replay;
+  const sync = replay(
+    "if (version <= currentVersion) return;",
+    "if (version < currentVersion) return;",
+  );
+  assert.equal(sync.kind, "SYNC");
+  assert.equal(sync.trials[2].base, "v2 ×2");
+  assert.equal(sync.trials[2].current, "v2 ×3");
+  const resume = replay(
+    "if (now >= deadline) fire();",
+    "if (now > deadline) fire();",
+  );
+  assert.equal(resume.kind, "WAKE");
+  assert.equal(resume.trials[1].base, 1);
+  assert.equal(resume.trials[1].current, 0);
+  const retry = replay("if (seen.has(id)) return;", "append(item);");
+  assert.equal(retry.kind, "RECONNECT");
+  assert.equal(retry.trials[2].base, "AB");
+  assert.equal(retry.trials[2].current, "AABB");
+});
+test("zero-token deep module review checks loss of paired cleanup even across distant lines", async () => {
+  const r = await extendedRig("rules", 1);
+  r.prior =
+    "view.addEventListener(type,cb);\n" +
+    "\n".repeat(50) +
+    "view.removeEventListener(type,cb);";
+  r.current = "view.addEventListener(type,cb);\n";
+  await r.poll();
+  const item = r.kv.radar.trunk.leads[0];
+  assert.equal(item.kind, "LIFECYCLE");
+  assert.equal(item.oldLine, 52);
+  assert.equal(item.line, 1);
+  assert.equal(item.proof, undefined);
+  assert.equal(
+    r.decisions.length + r.sent.length + r.kv.radar.ledger.length,
+    0,
+  );
+});
+test("unverifiable or missing parent permits no fabricated replay", async () => {
+  const r = await extendedRig("rules");
+  r.noBase = true;
+  await r.poll();
+  assert.equal(r.kv.radar.trunk.leads.length, 0);
+  assert.equal(r.kv.radar.ledger.length, 0);
+});
