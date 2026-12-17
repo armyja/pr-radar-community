@@ -1,0 +1,150 @@
+{
+  "version": "1.2.0",
+  "scope": "Existing local instance updated in place. No marketplace submission.",
+  "host": {
+    "version": "0.1.191",
+    "commit": "3bf78c10a5d35d86ddccef9339c2bd938edccf83",
+    "publicSourceMatched": false,
+    "verifiedWith": "Shipped plugin contracts and local runtime probes"
+  },
+  "check": {
+    "ok": true,
+    "checked": true,
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.2.0",
+    "authoring": {
+      "pluginIcon": {
+        "source": "bundled",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "已预检当前源码。未生成交付产物或安装插件。"
+  },
+  "install": {
+    "ok": true,
+    "action": "updated",
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.2.0",
+    "enabled": true,
+    "instanceId": "_ns__local__pr-radar-community",
+    "namespace": "local",
+    "publishTargets": [
+      "public"
+    ],
+    "authoring": {
+      "pluginIcon": {
+        "source": "bundled",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "插件已完成校验、打包和原位更新；原有启用状态、配置与数据保持不变。"
+  },
+  "plugins": [
+    {
+      "id": "cindy-antigravity-acp",
+      "instanceId": "_root__cindy-antigravity-acp",
+      "version": "0.9.6",
+      "enabled": true,
+      "approvalState": "approved",
+      "pageState": "running"
+    },
+    {
+      "id": "cindy-github",
+      "instanceId": "_root__cindy-github",
+      "version": "1.7.32",
+      "enabled": true,
+      "approvalState": "approved",
+      "pageState": "running"
+    },
+    {
+      "id": "pr-radar-community",
+      "instanceId": "_ns__local__pr-radar-community",
+      "version": "1.2.0",
+      "enabled": true,
+      "approvalState": "approved",
+      "pageState": "running"
+    }
+  ],
+  "controlSimulation": {
+    "selected": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": false,
+      "timedOut": false
+    },
+    "notSelected": {
+      "ok": true,
+      "wouldDeliver": false,
+      "resultType": "none",
+      "failure": false,
+      "timedOut": false
+    },
+    "timeoutFailClosed": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": true,
+      "timedOut": true
+    }
+  },
+  "readOnlyBoard": [
+    {
+      "page": 1,
+      "total": 14,
+      "heldTotal": 14,
+      "pageItems": 6,
+      "heldOnPage": 6
+    },
+    {
+      "page": 2,
+      "total": 14,
+      "heldTotal": 14,
+      "pageItems": 6,
+      "heldOnPage": 6
+    },
+    {
+      "page": 3,
+      "total": 14,
+      "heldTotal": 14,
+      "pageItems": 2,
+      "heldOnPage": 2
+    }
+  ],
+  "hostSettingsMatch": true,
+  "configurationRetained": true,
+  "live": {
+    "version": "1.2.0",
+    "timer": true,
+    "ticks": 3,
+    "guard": true,
+    "watched": 0,
+    "budgetUnitsUsed": 0,
+    "auto": false,
+    "ruleOnly": true,
+    "acpAnalysis": false,
+    "acpTaskMethods": true,
+    "scoutIssue": "BUSY",
+    "models": 8,
+    "localSubscriptionModels": 8,
+    "withTwoWindows": 8,
+    "staleReadings": 8,
+    "modelsWithoutAllResetTimes": 2
+  },
+  "testBoundary": "Rule execution, ACP creation, sends, refusals, quota recovery, timeouts and PR interactions exercised only with isolated fixtures. Live validation used read-only tools. No paid fallback, live dispatch, PR binding or task wake requested.",
+  "checkedAt": "2026-12-18T00:32:16+08:00",
+  "tests": {
+    "engine": 99,
+    "ui": 5,
+    "failed": 0
+  },
+  "package": {
+    "name": "pr-radar-community-1.2.0.cindy",
+    "bytes": 133177,
+    "sha256": "cd6895ebcdac2ff49324b5e09808c2ac51d79be9bf187c11d6ba57b9cada62c4",
+    "iconSHA256": "eb94cc0d4a487e2e8f54b308c2e017191f9c6005064457f2dc0d320129460777",
+    "all12FilesMatchSource": true
+  }
+}

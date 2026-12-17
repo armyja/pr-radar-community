@@ -9,6 +9,8 @@ let cn = false,
   busy = false,
   rev = 0,
   budgetOn = false,
+  viewedSource,
+  viewedAcpModel,
   unread;
 const t = (z, e) => (cn ? z : e),
   stamp = (time) =>
@@ -36,6 +38,20 @@ const names = {
     "Account switching is possible. Blocked.",
   ],
   DISCONNECTED: ["未连接本机订阅", "No connected local subscription"],
+  ACP_FAILED: [
+    "主干分析未完成，未自动重发",
+    "Analysis failed, no automatic retry",
+  ],
+  ACP_UNSUPPORTED: [
+    "当前宿主未提供任务权限，请核对插件授权",
+    "Task access unavailable. Check plugin approval.",
+  ],
+  ACP_RUNNING: ["主干分析已投递，等待结果", "Waiting for the analysis result"],
+  ACP_LOCK: [
+    "投递待核实，已停止新分析。请检查 Cindy PR Radar · Mainline 任务。",
+    "Delivery uncertain. Check Cindy PR Radar · Mainline. Further sends paused.",
+  ],
+  ACP_DONE: ["分析已返回", "Analysis received"],
   ACP_QUOTA: [
     "已发现 ACP，无法核验订阅余量",
     "ACP detected. No verifiable subscription quota.",
@@ -43,6 +59,14 @@ const names = {
   ACP_UNKNOWN: [
     "缺少可验证的 ACP 订阅及余量，不使用 Gemini API",
     "No verified ACP subscription and quota. Gemini API excluded.",
+  ],
+  ACP_STALE: [
+    "上次读数已过期。可打开已有的反重力任务查看用量，再回来刷新。读数有效前不会消耗额度。",
+    "Last reading is stale. View usage in an existing Antigravity task, then refresh here. Spending blocked until verified.",
+  ],
+  ACP_RESET: [
+    "重置时间缺失或已到期，暂不自动使用。",
+    "Reset time missing or expired. Automatic use blocked.",
   ],
   REVIEW: ["当前提交人审变化", "Review on current head"],
   CONFLICT: ["出现冲突", "Conflict detected"],
@@ -231,6 +255,7 @@ function renderTabs() {
       $("tabs"),
       x,
       async () => {
+        viewedSource = viewedAcpModel = undefined;
         tab = [0, 1, 3, 2][k];
         page = 1;
         await refresh();
@@ -241,6 +266,7 @@ function renderTabs() {
 }
 async function update(op, data = {}) {
   await request(op, data);
+  viewedSource = viewedAcpModel = undefined;
   await refresh();
 }
 function select(p, items) {
@@ -585,6 +611,182 @@ function row(r) {
   btn(del, t("确认移除", "Confirm removal"), () => update("remove", { n }));
 }
 
+function rulesEntry(box, d) {
+  if (d.prefs.trunk && d.prefs.auto) return;
+  if (d.prefs.rulesOnly) {
+    el(
+      box,
+      "p",
+      t(
+        "主干规则筛查已开启 · 不调用模型",
+        "Rule-based mainline checks on · No model calls",
+      ),
+      "good",
+    );
+    btn(box, t("暂停主干巡检", "Pause mainline"), () => update("stopTrunk"));
+    return;
+  }
+  el(
+    box,
+    "p",
+    t(
+      "不依赖订阅余量。自动查找代码变化并查重，保留提交对照，供手动复现。",
+      "Check public changes and duplicates without model quota. Review comparisons and reproduce manually.",
+    ),
+  );
+  btn(
+    box,
+    t("开启独立主干筛查 · 0 token", "Start rule-based checks · 0 tokens"),
+    () => update("rulesOnly"),
+  );
+}
+function acpPanel(root, d, row) {
+  const models = row.models || [];
+  const visible = models.filter(
+    (m) => m.visible !== false || m.id === d.prefs.acpModel,
+  );
+  const chosen = visible.findIndex(
+    (m) => m.id === (viewedAcpModel ?? d.prefs.acpModel),
+  );
+  const fmt = (ts) =>
+    ts
+      ? new Date(ts).toLocaleString(cn ? "zh-CN" : "en")
+      : t("未知", "Unknown");
+  el(
+    root,
+    "label",
+    t("反重力 ACP · 本机模型", "Antigravity ACP · Local model"),
+  );
+  const picker = select(root, [
+    t("选择模型查看余量", "Select a model to view quota"),
+    ...visible.map(
+      (m) =>
+        m.label +
+        (m.left == null ? "" : " · " + m.left + "%") +
+        (m.meterProblem === "ACP_STALE" ? t(" · 上次读数", " · stale") : ""),
+    ),
+  ]);
+  picker.id = "acpModel";
+  picker.selectedIndex = chosen + 1;
+  picker.disabled = !visible.length;
+  const info = el(root, "div");
+  const reserve = field(
+    root,
+    t("每个窗口预留 % · 10–90", "Reserve % · 10–90"),
+    row.reserve,
+    "number",
+  );
+  const limit = field(
+    root,
+    t("滚动 24 小时上限 · 1–10 份", "Rolling 24h limit · 1–10 units"),
+    d.prefs.limit,
+    "number",
+  );
+  reserve.id = "reserve";
+  limit.id = "limit";
+  const params = () => ({
+    source: "antigravity",
+    acpModel: visible[picker.selectedIndex - 1]?.id,
+    configRev: d.configRev,
+    reserve: Number(reserve.value),
+    limit: Number(limit.value),
+  });
+  btn(root, t("仅保存额度偏好", "Save preferences only"), () =>
+    update("saveBudget", params()),
+  );
+  const extra = el(root, "div");
+  function draw() {
+    info.replaceChildren();
+    extra.replaceChildren();
+    const m = visible[picker.selectedIndex - 1];
+    if (!m)
+      el(
+        info,
+        "p",
+        visible.length
+          ? t(
+              "同一模型可能共享多个额度窗口，以最低剩余为准。",
+              "All applicable windows must clear the reserve.",
+            )
+          : label(row.problem || "ACP_UNKNOWN"),
+      );
+    else {
+      el(
+        info,
+        "p",
+        m.label + " · " + t("读数时间 ", "Observed ") + fmt(m.updatedAt),
+      );
+      for (const w of m.windows || []) {
+        const period =
+          w.minutes === 10080
+            ? t("周余量", "Weekly")
+            : w.minutes === 300
+              ? t("5 小时余量", "5-hour")
+              : w.minutes
+                ? w.minutes + t(" 分钟", " min")
+                : t("剩余", "Left");
+        const r = el(info, "div", null, "line");
+        el(r, "b", period + " · " + (w.left == null ? "—" : w.left + "%"));
+        el(r, "p", t("重置 ", "Reset ") + fmt(w.reset));
+      }
+      if (m.problem) {
+        if (m.meterProblem && m.meterProblem !== m.problem)
+          el(info, "p", label(m.meterProblem), "warn");
+        el(info, "p", label(m.problem), "warn");
+      } else if (m.left <= Number(reserve.value))
+        el(info, "p", label("QUOTA"), "warn");
+      else
+        el(
+          info,
+          "p",
+          t("已核验模型订阅窗口", "Verified model subscription windows"),
+          "good",
+        );
+    }
+    const ready = m && !m.problem && m.left > Number(reserve.value);
+    el(
+      extra,
+      "p",
+      t(
+        "主干发现新线索后，使用专用 ACP 任务分级公开代码片段。每轮计一份，不自动修复。",
+        "A dedicated ACP task ranks public excerpts for new mainline leads. One unit per turn. No automatic repair.",
+      ),
+    );
+    if (!d.acpTasksSupported) el(extra, "p", label("ACP_UNSUPPORTED"), "warn");
+    const opt = el(extra, "label"),
+      wake = el(opt, "input");
+    wake.type = "checkbox";
+    wake.checked = !!d.prefs.acpWakes && d.prefs.acpModel === m?.id;
+    el(
+      opt,
+      "span",
+      t(
+        "同时允许已绑定的同模型 PR 任务续接",
+        "Also resume previously linked PR tasks on this model",
+      ),
+    );
+    const enable = btn(
+      extra,
+      t("确认开启 ACP 主干分析", "Enable ACP mainline analysis"),
+      () => update("acpAnalysis", { ...params(), wakes: wake.checked }),
+      "primary",
+    );
+    enable.disabled =
+      !ready || !d.acpTasksSupported || d.acpPending === "ACP_LOCK";
+    if (ready)
+      btn(
+        extra,
+        t("仅启用同模型原任务续接", "Enable matching task wakes only"),
+        () => update("acpWakes", params()),
+      );
+  }
+  picker.onchange = () => {
+    viewedAcpModel = visible[picker.selectedIndex - 1]?.id ?? "";
+    draw();
+  };
+  reserve.oninput = draw;
+  draw();
+}
 function budgetPanel(d) {
   const current = d.prefs;
   el(
@@ -592,7 +794,9 @@ function budgetPanel(d) {
     "h2",
     current.auto
       ? t("已开启", "Enabled")
-      : t("自动工作已关闭", "Automatic work off"),
+      : current.rulesOnly
+        ? t("主干仅做规则筛查", "Rule-based checks only")
+        : t("自动工作已关闭", "Automatic work off"),
   );
   if (current.auto)
     btn(view, t("停止自动工作", "Stop automation"), () => update("off"));
@@ -604,6 +808,7 @@ function budgetPanel(d) {
       "Observation uses no model. One lead per decision or one linked task wake. Tokens per resumed turn cannot be capped. One unit every 15 minutes.",
     ),
   );
+  pendingAnalysis(view, d);
   const box = el(view, "article");
   el(
     box,
@@ -636,9 +841,11 @@ function budgetPanel(d) {
       (effective
         ? sources[active.source] +
           " · " +
-          active.provider +
+          (active.acp ? current.acpModel : active.provider) +
           " · " +
-          (model?.id || t("仅原任务", "Task only"))
+          (current.acpAnalysis
+            ? t("主干分析", "Mainline analysis")
+            : model?.id || t("仅原任务", "Task only"))
         : t("无，未启用或无法核验", "None, off or unverified")),
     effective ? "good" : "warn",
   );
@@ -655,12 +862,18 @@ function budgetPanel(d) {
   el(box, "label", t("额度来源", "Quota source"));
   const source = select(box, Object.values(sources));
   source.id = "source";
-  source.selectedIndex = Object.keys(sources).indexOf(current.source);
+  source.selectedIndex = Object.keys(sources).indexOf(
+    viewedSource ?? current.source,
+  );
   const detail = el(box, "div");
   function render() {
     detail.replaceChildren();
     const key = Object.keys(sources)[source.selectedIndex],
       rows = d.choices.filter((r) => r.source === key);
+    if (key === "antigravity") {
+      acpPanel(detail, d, rows[0]);
+      return;
+    }
     el(detail, "label", t("本机订阅账号 / 线路", "Local account / route"));
     const route = select(
       detail,
@@ -713,8 +926,8 @@ function budgetPanel(d) {
           content,
           "p",
           t(
-            "无可核实的原生决策模型，独立主干不可用。",
-            "No verified native decision model. Mainline unavailable.",
+            "该来源暂不能自动分级，可开启下方的零 token 主干规则筛查。",
+            "No verified decision model. Rule-based mainline checks remain available below.",
           ),
         );
       const entry = el(content, "label"),
@@ -794,8 +1007,12 @@ function budgetPanel(d) {
     route.onchange = draw;
     draw();
   }
-  source.onchange = render;
+  source.onchange = () => {
+    viewedSource = Object.keys(sources)[source.selectedIndex];
+    render();
+  };
   render();
+  rulesEntry(view, d);
   el(
     view,
     "p",
@@ -830,7 +1047,9 @@ async function refresh() {
     " · " +
     (d.prefs.auto
       ? t("已开启余量巡检", "Budget enabled")
-      : t("仅观察", "Monitor only")) +
+      : d.prefs.rulesOnly
+        ? t("主干规则筛查中", "Rule checks on")
+        : t("仅观察", "Monitor only")) +
     (d.lastIssue ? " · " + label(d.lastIssue) : "");
   budgetOn = !!d.prefs.auto;
   if (tab === 3) return mainline(d);
@@ -870,12 +1089,22 @@ async function refresh() {
   const counts = el(view, "div", null, "counts");
   for (const [k, title] of [
     [d.total, tab ? t("全部关注", "Watching") : t("开放总数", "Open total")],
-    [d.rows.filter((v) => v.held).length, t("本页等待讨论", "Held on page")],
+    [d.heldTotal ?? "—", t("待讨论总数", "Total on hold")],
   ]) {
     const a = el(counts, "div");
     el(a, "strong", k);
     el(a, "span", title);
   }
+  if (d.heldTotal == null)
+    el(
+      view,
+      "p",
+      t(
+        "待讨论总数暂不可用，请刷新重试。",
+        "Total on hold unavailable. Refresh to retry.",
+      ),
+      "warn",
+    );
   if (!d.rows.length)
     el(
       view,
@@ -900,7 +1129,7 @@ async function refresh() {
       (v) => (v.state !== "OPEN" ? 2 : v.held ? 1 : 0) === key,
     );
     if (!rows.length) continue;
-    el(view, "h2", title + " · " + rows.length);
+    el(view, "h2", title);
     rows.forEach(row);
   }
   if (d.total > 6 || page > 1) {
@@ -928,7 +1157,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.1.0");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.2.0");
   el(
     help,
     "p",
@@ -956,23 +1185,43 @@ window.cindyMobile?.onUnread?.((x) => {
 });
 run(init);
 
+function pendingAnalysis(parent, d) {
+  if (!d.acpPending) return;
+  el(parent, "p", label(d.acpPending), "warn");
+  if (d.acpPending === "ACP_LOCK")
+    btn(parent, t("已核实上次分析结束", "Confirm prior run ended"), () =>
+      update("ackAcp"),
+    );
+}
 function mainline(d) {
+  pendingAnalysis(view, d);
   const z = d.trunk,
-    active = d.prefs.auto && d.prefs.trunk;
+    active = d.prefs.auto && d.prefs.trunk,
+    rules = !!d.prefs.rulesOnly;
   el(
     view,
     "h2",
     active
-      ? t("主干巡检已开启", "Mainline enabled")
-      : t("主干巡检已关闭", "Mainline off"),
+      ? d.prefs.acpAnalysis
+        ? "Antigravity ACP · " + d.prefs.acpModel
+        : t("主干巡检已开启", "Mainline enabled")
+      : rules
+        ? t("主干巡检 · 规则筛查", "Mainline · Rules only")
+        : t("主干巡检已关闭", "Mainline off"),
   );
   if (active)
     btn(view, t("暂停主干巡检", "Pause mainline"), () => update("stopTrunk"));
-  else
-    btn(view, t("到余量设置启用", "Open budget settings"), async () => {
-      tab = 2;
-      await refresh();
-    });
+  else {
+    rulesEntry(view, d);
+    btn(
+      view,
+      t("选择模型和额度来源", "Choose model and quota source"),
+      async () => {
+        tab = 2;
+        await refresh();
+      },
+    );
+  }
   el(
     view,
     "p",
@@ -1017,7 +1266,11 @@ function mainline(d) {
         "h3",
         label(l.kind) +
           " · " +
-          (l.result ? label(l.result) : t("代码对照", "Code comparison")),
+          (l.result
+            ? label(l.result)
+            : l.analysis
+              ? label(l.analysis)
+              : t("代码对照", "Code comparison")),
       );
       el(a, "p", l.path);
       for (const [oid, no, excerpt] of [

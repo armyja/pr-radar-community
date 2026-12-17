@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -50,6 +50,7 @@
     "models": ["decisions"]
   },
   "agent": {
+    "tasks": true,
     "hostTools": ["usage", "github", "history", "handoff"]
   },
   "subscribe": {
@@ -163,7 +164,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "逐条选择移除等待标签后仅提醒、只读复核或持续跟进。新增分来源订阅预留、统一预算设置和独立反馈入口。",
+  "releaseNotes": "待讨论改为跨页总数。新增反重力按模型查看额度和独立主干规则筛查。可选的反重力分析需新增普通任务权限，仅在用户单独确认且通过额度检查后使用专用任务。更新不会自动启动巡检。",
   "mcpApps": {
     "host": {
       "settings": [

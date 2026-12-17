@@ -64,6 +64,7 @@ function rig() {
   };
   const host = async (service, name, args) => {
     r.calls.push(name);
+    route.model = r.taskModel || "model";
     route.harness = r.engine || "codex";
     route.provider_id = r.route || "sub";
     const w = {
@@ -142,6 +143,17 @@ function rig() {
         providerId: r.inspected || "sub",
       },
     };
+    if (name === "inspect" && args.agentKind === "acp" && r.acp) {
+      r.acpReads = (r.acpReads || []).concat([args.modelId]);
+      table.inspect = {
+        connected: true,
+        topology: "local",
+        accessKind: "subscription",
+        billingMode: "subscription",
+        providerId: args.providerId,
+        ...r.acp[args.modelId],
+      };
+    }
     if (name === "send_to_session") {
       assert.equal(args.target_session_id, "original");
       assert.ok(r.kv.radar.items[7].consumed);
@@ -158,6 +170,7 @@ function rig() {
   };
   function boot() {
     const cindy = {
+      tasks: r.tasks,
       request: async () => ({ context: { locale: "en" } }),
       host: { call: host },
       confirm: async () => ({ ok: true, confirmed: !r.cancel }),
@@ -200,6 +213,12 @@ function rig() {
             }),
           };
         }
+        if (r.graph && query)
+          return {
+            ok: true,
+            status: 200,
+            body: JSON.stringify({ data: r.graph(query) }),
+          };
         const data = {
           viewer: { id: r.viewer, login: "x" },
           repository: {
@@ -232,6 +251,11 @@ function rig() {
         }
       },
       fetch: async (url, opt) => {
+        if (url === "/agent-models")
+          return {
+            ok: true,
+            json: async () => ({ ok: true, models: r.agents || [] }),
+          };
         assert.equal(url, "/kv");
         if (opt) {
           if (r.noWrite) return { ok: false };
@@ -1079,4 +1103,401 @@ test("no unapproved source fallback or feedback URL expansion in packaged docs",
       );
     assert.doesNotMatch(doc, /makecindy\/cindy\/issues\/new/);
   }
+});
+
+const agyProvider = "acp-plugin:_root__cindy-antigravity-acp:agy";
+function acpRig(r) {
+  r.agents = [
+    { agent: "acp", providerId: agyProvider, id: "default" },
+    { agent: "acp", providerId: agyProvider, id: "model-x", name: "Sample X" },
+    { agent: "acp", providerId: agyProvider, id: "model-y", name: "Sample Y" },
+    { agent: "acp", providerId: agyProvider + "@gemini", id: "model-z" },
+    {
+      agent: "acp",
+      providerId: agyProvider,
+      id: "model-r",
+      agentDeviceId: "other",
+    },
+    { agent: "pi", providerId: "gemini", id: "model-x" },
+  ];
+  r.acp = {
+    "model-x": {
+      billingMode: "quota",
+      quota: {
+        updatedAt: r.clock,
+        status: "available",
+        windows: [
+          {
+            remainingPercent: 65.56,
+            windowMinutes: 10080,
+            resetsAt: r.clock + 86000000,
+          },
+          { usedPercent: 12, windowMinutes: 300, resetsAt: r.clock + 600000 },
+        ],
+      },
+    },
+    "model-y": {
+      quota: {
+        updatedAt: r.clock,
+        status: "available",
+        windows: [
+          { remainingPercent: 100, windowMinutes: 300, resetsAt: null },
+        ],
+      },
+    },
+  };
+  return r;
+}
+test("ACP quota reads each pinned local model, excluding default, groups, remote and same-name API", async () => {
+  const r = acpRig(rig());
+  const row = (await r.run("options")).choices.find(
+    (x) => x.source === "antigravity",
+  );
+  assert.deepEqual(r.acpReads.sort(), ["model-x", "model-y"]);
+  assert.equal(row.models[0].left, 65.56);
+  assert.equal(row.models[0].windows[1].left, 88);
+  assert.equal(row.models[0].problem, null);
+  assert.equal(row.models[1].problem, "ACP_RESET");
+  assert.equal(row.models[1].windows[0].left, 100);
+  await r.run("saveBudget", {
+    source: "antigravity",
+    acpModel: "model-x",
+    reserve: 35,
+    limit: 7,
+  });
+  r.boot();
+  const status = await r.run("status");
+  assert.equal(status.prefs.acpModel, "model-x");
+  assert.equal(status.prefs.auto, false);
+  await assert.rejects(
+    r.run("saveBudget", {
+      source: "antigravity",
+      acpModel: "model-z",
+      reserve: 35,
+      limit: 7,
+    }),
+    /MODEL/,
+  );
+  assert.equal(r.decisions.length + r.sent.length, 0);
+});
+test("ACP stale snapshots are labelled, unavailable and paid routes never become spendable", async () => {
+  const r = acpRig(rig());
+  const opts = async () =>
+    (await r.run("options")).choices.find((x) => x.source === "antigravity")
+      .models[0];
+  r.clock += 180000;
+  let x = await opts();
+  assert.equal(x.left, 65.56);
+  assert.equal(x.problem, "ACP_STALE");
+  r.clock -= 180000;
+  r.acp["model-x"].billingMode = "metered";
+  assert.equal((await opts()).problem, "ROUTE");
+  r.acp["model-x"].billingMode = "subscription";
+  r.acp["model-x"].quota.windows[0].remainingPercent = null;
+  assert.equal((await opts()).problem, "ACP_QUOTA");
+  r.acp["model-x"].topology = "group";
+  assert.equal((await opts()).problem, "ROUTE");
+});
+test("held total is the union across all pages, not the visible rows or sum of labels", async () => {
+  const r = rig();
+  let calls = 0;
+  r.graph = (query) => {
+    calls++;
+    assert.ok(query.includes("held:search("));
+    assert.equal(query.match(/author:@me/g).length, 2);
+    for (const label of [
+      "awaiting discussion",
+      "await discussion",
+      "awaiting-discussion",
+      "await-discussion",
+    ])
+      assert.ok(query.includes(label));
+    return {
+      viewer: { id: "u", login: "x" },
+      held: { issueCount: 11 },
+      search: {
+        issueCount: 14,
+        nodes: [fixture(1, query.includes("after:"))],
+        pageInfo: { endCursor: "c", hasNextPage: !query.includes("after:") },
+      },
+    };
+  };
+  const a = await r.run("board");
+  const b = await r.run("board", { page: 2 });
+  assert.equal(a.heldTotal, 11);
+  assert.equal(b.heldTotal, 11);
+  assert.equal(a.rows[0].held, false);
+  assert.equal(b.rows[0].held, true);
+  assert.equal(calls, 3);
+  assert.equal(r.ctx.heldCount({ search: { issueCount: 7 } }), null);
+});
+test("watched held total covers off-page watches, excludes closed and reports partial data honestly", async () => {
+  const r = rig();
+  r.graph = (q) => ({
+    viewer: { id: "u", login: "x" },
+    repository: { p7: r.pr },
+  });
+  await r.run("watch");
+  const repository = {};
+  for (let n = 1; n <= 8; n++) {
+    r.kv.radar.items[n] = { n };
+    repository["p" + n] = fixture(1, n === 1 || n === 2, {
+      number: n,
+      state: n === 2 ? "MERGED" : "OPEN",
+    });
+  }
+  repository.p1.labels.nodes.push({ name: "await discussion" });
+  r.graph = (q) => {
+    assert.equal((q.match(/latestOpinionatedReviews/g) || []).length, 6);
+    return { viewer: { id: "u", login: "x" }, repository };
+  };
+  const w = await r.run("board", { watched: true });
+  assert.equal(w.total, 8);
+  assert.equal(w.heldTotal, 1);
+  assert.equal(w.rows.filter((x) => x.held).length, 0);
+  repository.p3.labels.pageInfo.hasNextPage = true;
+  assert.equal((await r.run("board", { watched: true })).heldTotal, null);
+});
+test("explicit rule checks with no models run while all PRs are held, stop and survive restart", async () => {
+  const r = await mainRig(true);
+  await r.run("off");
+  r.remaining = NaN;
+  r.cancel = true;
+  await assert.rejects(r.run("rulesOnly"), /CANCEL/);
+  r.cancel = false;
+  await r.run("rulesOnly");
+  r.boot();
+  r.calls = [];
+  await r.poll();
+  assert.equal(r.kv.radar.trunk.leads.length, 1);
+  assert.equal(r.item().held, true);
+  assert.equal(
+    r.sent.length + r.decisions.length + r.kv.radar.ledger.length,
+    0,
+  );
+  assert.ok(!r.calls.includes("get_subscription_usage"));
+  await r.run("stopTrunk");
+  r.clock += 1800001;
+  await r.poll();
+  assert.equal(r.downloads, 1);
+});
+test("rule checks skip held sources, honor idle request and daily cap without subscribed routes", async () => {
+  const r = await mainRig();
+  await r.run("off");
+  await r.run("rulesOnly");
+  r.working = 1;
+  await r.poll();
+  assert.equal(r.downloads || 0, 0);
+  r.working = 0;
+  r.history[0].associatedPullRequests.nodes.push({
+    number: 12,
+    state: "MERGED",
+    labels: {
+      nodes: [{ name: "awaiting-discussion" }],
+      pageInfo: { hasNextPage: false },
+    },
+  });
+  for (let k = 0; k < 8; k++) {
+    r.clock += 1800001;
+    await r.poll();
+  }
+  assert.equal(r.downloads || 0, 0);
+  assert.equal(r.kv.radar.trunk.runs.length, 6);
+  assert.equal(r.sent.length + r.decisions.length, 0);
+});
+
+async function analysisRig() {
+  const r = acpRig(await mainRig());
+  await r.run("off");
+  r.created = [];
+  r.deliveries = [];
+  r.tasks = {
+    create: async (a) => {
+      r.created.push(a);
+      r.createdRoute = a.route;
+      return { taskId: "own-analysis" };
+    },
+    get: async ({ taskId }) => ({
+      taskId,
+      permissionMode: "ask",
+      revision: "v1",
+      resolvedConfig: r.newRoute || r.createdRoute,
+    }),
+    send: async (a) => {
+      assert.equal(a.taskId, "own-analysis");
+      assert.equal(a.expectedRevision, "v1");
+      assert.ok(r.kv.radar.acpJob.requestKey);
+      assert.equal(r.kv.radar.ledger.length, 1);
+      r.deliveries.push(a);
+      if (r.loseAck) throw Error("LOST");
+      return { runId: "run1", taskId: a.taskId };
+    },
+    getRun: async (a) => ({
+      runId: a.runId,
+      taskId: "own-analysis",
+      status: r.runState || "completed",
+      outputMessageId: "correct",
+      acceptedConfig: r.createdRoute,
+    }),
+    readMessages: async (a) => ({
+      messages: [
+        { id: "correct", text: "repro", role: "assistant" },
+        { id: "wrong", text: "infra", role: "assistant" },
+      ],
+    }),
+  };
+  r.boot();
+  r.enable = async () =>
+    r.run("acpAnalysis", {
+      configRev: (await r.run("status")).configRev,
+      source: "antigravity",
+      acpModel: "model-x",
+      reserve: 40,
+      limit: 6,
+    });
+  return r;
+}
+test("ACP only starts after confirmation and a distinct lead. Restart reads the precise task receipt", async () => {
+  const r = await analysisRig();
+  r.cancel = true;
+  await assert.rejects(r.enable(), /CANCEL/);
+  await r.poll();
+  assert.equal(r.created.length, 0);
+  r.cancel = false;
+  await r.enable();
+  assert.equal(r.created.length, 0);
+  await r.poll();
+  assert.equal(r.created.length, 1);
+  assert.equal(r.deliveries.length, 1);
+  assert.ok(r.created[0].isolatedWorkspace);
+  assert.equal(r.created[0].permissionMode, "ask");
+  assert.equal(r.createdRoute.providerId, agyProvider);
+  assert.equal(r.createdRoute.agentKind, "acp");
+  assert.equal(r.createdRoute.model, "model-x");
+  assert.equal(r.kv.radar.acpJob.runId, "run1");
+  assert.equal(r.sent.length + r.decisions.length, 0);
+  r.boot();
+  r.runState = "reconciling";
+  await r.poll();
+  assert.ok(r.kv.radar.acpJob);
+  r.runState = "completed";
+  await r.poll();
+  assert.equal(r.kv.radar.trunk.leads[0].result, "repro");
+  assert.equal(r.kv.radar.acpJob, undefined);
+  await r.poll();
+  assert.equal(r.deliveries.length, 1);
+});
+for (const kind of [
+  "expired",
+  "atreserve",
+  "another route",
+  "unknown ack",
+  "group",
+  "manual stop",
+  "metered",
+  "busy",
+  "same issue",
+  "no tools",
+]) {
+  test("ACP guarded dispatch " + kind, async () => {
+    const r = await analysisRig();
+    if (kind === "no tools") {
+      r.tasks = undefined;
+      r.boot();
+      await assert.rejects(r.enable(), /ACP_UNSUPPORTED/);
+      return;
+    }
+    await r.enable();
+    if (kind === "expired") r.advance();
+    if (kind === "atreserve")
+      r.acp["model-x"].quota.windows[0].remainingPercent = 40;
+    if (kind === "another route")
+      r.newRoute = { providerId: "openai", agentKind: "acp", model: "model-x" };
+    if (kind === "unknown ack") r.loseAck = true;
+    if (kind === "group") r.group = { strategy: "switch" };
+    if (kind === "metered") r.acp["model-x"].accessKind = "api";
+    if (kind === "manual stop") await r.run("stopTrunk");
+    if (kind === "busy") r.working = 1;
+    if (kind === "same issue") r.dupes = [91];
+    await r.poll();
+    r.boot();
+    await r.poll();
+    assert.equal(r.deliveries.length, kind === "unknown ack" ? 1 : 0);
+    assert.equal(r.decisions.length + r.sent.length, 0);
+    if (kind === "unknown ack")
+      assert.equal((await r.run("status")).acpPending, "ACP_LOCK");
+    if (!["unknown ack", "another route"].includes(kind))
+      assert.equal(r.created.length, 0);
+  });
+}
+test("ACP mainline alone never resumes an existing PR task", async () => {
+  const r = await analysisRig();
+  r.engine = "acp";
+  r.taskModel = "model-x";
+  r.route = agyProvider;
+  await r.run("watch");
+  await r.run("bind", { id: "original", mode: "continuous" });
+  await r.enable();
+  r.pr = fixture(2, false);
+  await r.poll();
+  assert.equal(r.sent.length, 0);
+  assert.equal(r.deliveries.length, 1);
+  assert.equal(r.item().pending, undefined);
+});
+test("ACP metering alone is never proof of a subscription", async () => {
+  const r = await analysisRig();
+  for (const [accessKind, billingMode] of [
+    ["managed", "quota"],
+    ["api", "quota"],
+    ["subscription", "metered"],
+    ["subscription", undefined],
+    ["subscription", "unknown"],
+  ]) {
+    Object.assign(r.acp["model-x"], { accessKind, billingMode });
+    await assert.rejects(r.enable(), /ROUTE/);
+  }
+  assert.equal(r.created.length + r.deliveries.length, 0);
+});
+test("ACP model quota is verified again before future sends", async () => {
+  const r = await analysisRig();
+  await r.enable();
+  r.acp["model-x"].billingMode = "metered";
+  await r.poll();
+  assert.equal(r.created.length + r.deliveries.length, 0);
+  assert.equal(r.kv.radar.ledger.length, 0);
+});
+
+test("busy rule check retries just the gates before 30 min, then respects scan cooldown", async () => {
+  const r = await mainRig();
+  await r.run("off");
+  await r.run("rulesOnly");
+  r.working = 1;
+  await r.poll();
+  assert.equal(r.kv.radar.trunk.problem, "BUSY");
+  assert.equal(r.kv.radar.trunk.runs.length, 0);
+  r.working = 0;
+  r.clock += 120001;
+  await r.poll();
+  assert.equal(r.kv.radar.trunk.runs.length, 1);
+  assert.equal(r.downloads, 1);
+  r.kv.radar.trunk.problem = "BUSY";
+  r.clock += 120001;
+  await r.poll();
+  assert.equal(r.kv.radar.trunk.runs.length, 1);
+  assert.equal(r.decisions.length + r.sent.length, 0);
+});
+test("a fresh ACP reading after a stale check is usable on the next scheduled poll", async () => {
+  const r = await analysisRig();
+  await r.enable();
+  r.clock += 180001;
+  await r.poll();
+  assert.equal(r.kv.radar.trunk.problem, "ACP_STALE");
+  assert.equal(r.kv.radar.trunk.runs.length, 0);
+  assert.equal(r.created.length, 0);
+  assert.equal(r.downloads || 0, 0);
+  r.clock += 120001;
+  r.acp["model-x"].quota.updatedAt = r.clock;
+  await r.poll();
+  assert.equal(r.kv.radar.trunk.runs.length, 1);
+  assert.equal(r.deliveries.length, 1);
 });

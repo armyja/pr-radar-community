@@ -32,6 +32,20 @@ async function check() {
           return route.fulfill({
             json: { context: { uiLocale: lang, locale: "zh-CN" } },
           });
+        if (f === "agent-models")
+          return route.fulfill({
+            json: {
+              ok: true,
+              models: [
+                {
+                  id: "sample",
+                  name: "Sample",
+                  agent: "acp",
+                  providerId: "acp-plugin:_root__cindy-antigravity-acp:agy",
+                },
+              ],
+            },
+          });
         if (f === "wake") return route.fulfill({ json: {} });
         if (f === "kv") {
           if (route.request().method() === "PUT")
@@ -53,11 +67,44 @@ async function check() {
         window.cindy = {
           request: async () => ({ context: { locale: "en" } }),
           onHostMessage() {},
+          tasks: {
+            create: async () => {
+              throw Error("no live task");
+            },
+            get() {},
+            send() {},
+            getRun() {},
+            readMessages() {},
+          },
           send: async () => ({ ok: true, models: [] }),
           confirm: async () => ({ ok: true, confirmed: true }),
           host: {
-            call: async (_, name) => {
+            call: async (_, name, args) => {
               const answer = {
+                get_provider_group: {
+                  providerId: args.providerId,
+                  config: null,
+                  members: [],
+                },
+                inspect: {
+                  connected: true,
+                  topology: "local",
+                  providerId: args.providerId,
+                  accessKind: "subscription",
+                  billingMode:
+                    args.agentKind === "acp" ? "quota" : "subscription",
+                  quota: {
+                    updatedAt: Date.now(),
+                    status: "available",
+                    windows: [
+                      {
+                        remainingPercent: 62,
+                        windowMinutes: 10080,
+                        resetsAt: Date.now() + 600000,
+                      },
+                    ],
+                  },
+                },
                 find_pr_sessions: {
                   sessions: [
                     { session_id: "demo", status: "active", title: "Review" },
@@ -156,6 +203,7 @@ async function check() {
                   ? {
                       data: {
                         viewer,
+                        held: { issueCount: 5 },
                         search: {
                           nodes: next ? [pr(3)] : [pr(1), pr(2)],
                           issueCount: 7,
@@ -197,6 +245,13 @@ async function check() {
             .waitFor({ state: "visible" });
       await expect(zh ? "我的开放 PR" : "My open PRs");
       await expect(zh ? "CI · 待批准" : "CI · Approval needed");
+      const totals = async () =>
+        assert.deepEqual(
+          await page.locator(".counts strong").allTextContents(),
+          ["7", "5"],
+        );
+      await expect(zh ? "待讨论总数" : "Total on hold");
+      await totals();
       const feedback = "https://github.com/armyja/pr-radar-community/issues";
       assert.deepEqual(
         await page
@@ -234,6 +289,7 @@ async function check() {
         });
       await page.getByText(zh ? "下一页" : "Next", { exact: true }).click();
       await expect("2 / 2");
+      await totals();
       await fit();
       await page.locator("#tabs button").nth(1).click();
       await expect(
@@ -249,6 +305,11 @@ async function check() {
       await page.locator("#view .bar input").first().fill("2");
       await page.locator("#view button").first().click();
       const select = page.locator("select[aria-label$='#2']");
+      await select.waitFor();
+      assert.deepEqual(await page.locator(".counts strong").allTextContents(), [
+        "2",
+        "1",
+      ]);
       await select.selectOption({ index: 2 });
       await page
         .getByText(zh ? "选择原任务" : "Choose original task", { exact: true })
@@ -285,10 +346,16 @@ async function check() {
       const src = page.locator("#source");
       assert.equal(await src.locator("option").count(), 3);
       await src.selectOption({ index: 2 });
-      const enable = page.getByText(zh ? "确认并启用" : "Review & enable", {
-        exact: true,
-      });
-      assert.ok(await enable.isDisabled());
+      const acp = page.locator("#acpModel");
+      await acp.selectOption({ index: 1 });
+      await expect(zh ? "周余量 · 62%" : "Weekly · 62%");
+      await page.locator("#refresh").click();
+      await page.waitForFunction(
+        () => !document.getElementById("view").classList.contains("pulse"),
+      );
+      assert.equal(await acp.evaluate((el) => el.selectedIndex), 1);
+      await expect(zh ? "周余量 · 62%" : "Weekly · 62%");
+      await fit();
       if (process.env.PREVIEW && zh && theme === "dark") {
         await page
           .locator("#view article")
@@ -297,6 +364,13 @@ async function check() {
           .locator("#feedback")
           .screenshot({ path: "tests/feedback.png" });
       }
+      const startAcp = page.getByText(
+        zh ? "确认开启 ACP 主干分析" : "Enable ACP mainline analysis",
+        { exact: true },
+      );
+      assert.ok(await startAcp.isEnabled());
+      await page.locator("#reserve").fill("62");
+      assert.ok(await startAcp.isDisabled());
       await page.locator("#reserve").fill("47");
       await page
         .getByText(zh ? "仅保存额度偏好" : "Save preferences only", {
@@ -308,6 +382,36 @@ async function check() {
       );
       assert.equal(data.antigravity_reserve, 47);
       assert.equal(data.source, "antigravity");
+      assert.equal(data.radar.prefs.acpModel, "sample");
+      await page
+        .getByText(
+          zh
+            ? "开启独立主干筛查 · 0 token"
+            : "Start rule-based checks · 0 tokens",
+          { exact: true },
+        )
+        .click();
+      await expect(zh ? "暂停主干巡检" : "Pause mainline");
+      assert.equal(data.radar.prefs.rulesOnly, true);
+      assert.equal(data.radar.prefs.auto, false);
+      await page
+        .getByText(zh ? "暂停主干巡检" : "Pause mainline", { exact: true })
+        .click();
+      await expect(
+        zh
+          ? "开启独立主干筛查 · 0 token"
+          : "Start rule-based checks · 0 tokens",
+      );
+      assert.equal(data.radar.prefs.rulesOnly, false);
+      await startAcp.click();
+      await expect(zh ? "停止自动工作" : "Stop automation");
+      assert.equal(data.radar.prefs.acpAnalysis, true);
+      assert.equal(data.radar.prefs.acpWakes, false);
+      assert.ok(!data.radar.acpTask);
+      await page
+        .getByText(zh ? "停止自动工作" : "Stop automation", { exact: true })
+        .click();
+      await expect(zh ? "自动工作已关闭" : "Automatic work off");
       await fit();
       assert.deepEqual(errors, []);
       await page.close();
