@@ -1,0 +1,51 @@
+{
+  "hostVersion": "0.1.191",
+  "matchedSource": false,
+  "buildCommit": "3bf78c10a5d35d86ddccef9339c2bd938edccf83",
+  "check": {
+    "ok": true,
+    "checked": true,
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.1.0",
+    "authoring": {
+      "pluginIcon": {
+        "source": "bundled",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "已预检当前源码。未生成交付产物或安装插件。"
+  },
+  "package": "pr-radar-community-1.1.0.cindy",
+  "sha256": "7c7bff4b3d54e9ecc8914bf2eb44bf847acaa83b471198ee0b83d491fe2e2922",
+  "iconSha256": "eb94cc0d4a487e2e8f54b308c2e017191f9c6005064457f2dc0d320129460777",
+  "contentsVerified": 12,
+  "tests": 77,
+  "uiCombinations": 5,
+  "isolatedPRs": true,
+  "publishedUpdate": false,
+  "localUpdate": {
+    "ok": false,
+    "errorCode": "MUTATION_CANCELLED",
+    "message": "用户拒绝了这次插件安装或更新。除非用户再次要求，不要重试。"
+  },
+  "runtimeAfter": {
+    "id": "pr-radar-community",
+    "instanceId": "_ns__local__pr-radar-community",
+    "version": "1.0.0",
+    "enabled": true,
+    "approvalState": "approved",
+    "pageState": "running"
+  },
+  "declaredSettingsAfter": [],
+  "auto": false,
+  "trunk": false,
+  "activePRs": 0,
+  "settingsApplied": false,
+  "sources": {
+    "codex": "Only local subscription returned. Last usage reading stale; automatic use blocked.",
+    "claudeCode": "No connected subscription",
+    "antigravity": "Direct ACP route found, no verified subscription window."
+  },
+  "limits": "No live 1.1.0 activation, installed UI, control point simulation or settings write. All new behavior tested in isolation."
+}

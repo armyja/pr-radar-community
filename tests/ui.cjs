@@ -253,6 +253,11 @@ async function check() {
       await page
         .getByText(zh ? "选择原任务" : "Choose original task", { exact: true })
         .click();
+      if (process.env.PREVIEW && zh && theme === "light")
+        await page
+          .locator("article")
+          .filter({ has: select })
+          .screenshot({ path: "tests/choice.png" });
       await page
         .getByText(
           zh ? "确认 · 持续自动跟进" : "Confirm · Continuous follow-up",
@@ -284,6 +289,14 @@ async function check() {
         exact: true,
       });
       assert.ok(await enable.isDisabled());
+      if (process.env.PREVIEW && zh && theme === "dark") {
+        await page
+          .locator("#view article")
+          .screenshot({ path: "tests/source.png" });
+        await page
+          .locator("#feedback")
+          .screenshot({ path: "tests/feedback.png" });
+      }
       await page.locator("#reserve").fill("47");
       await page
         .getByText(zh ? "仅保存额度偏好" : "Save preferences only", {
