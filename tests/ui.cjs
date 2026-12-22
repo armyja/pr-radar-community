@@ -91,9 +91,15 @@ async function check() {
                 usedPercent: 38,
                 resetsAt: Date.now() + 600000,
               };
-              if (name === "send_to_session")
+              if (name === "send_to_session") {
                 window.mockWakes = (window.mockWakes || 0) + 1;
+                window.mockTarget = args.target_session_id;
+              }
               const answer = {
+                send_to_session: {
+                  target_session_id: "demo",
+                  wake_kind: "resumed",
+                },
                 get_provider_group: {
                   providerId: args.providerId,
                   config: null,
@@ -214,6 +220,7 @@ async function check() {
               pageInfo: { hasNextPage: false },
             });
             function pr(n) {
+              const oid = (n === 2 && window.nextHead ? "c" : "a").repeat(40);
               const held =
                 n !== 1 && n !== 3 && !(n === 2 && window.fixtureReleased);
               return {
@@ -230,7 +237,7 @@ async function check() {
                   __typename: held ? "LabeledEvent" : "UnlabeledEvent",
                   label: { name: "awaiting-discussion" },
                 }),
-                headRefOid: "a".repeat(40),
+                headRefOid: oid,
                 baseRefOid: "b".repeat(40),
                 author: { login: "sample" },
                 mergeable: n === 1 ? "CONFLICTING" : "MERGEABLE",
@@ -239,7 +246,7 @@ async function check() {
                 labels: held ? list({ name: "awaiting-discussion" }) : list(),
                 commits: list({
                   commit: {
-                    oid: "a".repeat(40),
+                    oid,
                     statusCheckRollup: { state: "SUCCESS", contexts: list() },
                     checkSuites: list({
                       databaseId: 3,
@@ -470,6 +477,43 @@ async function check() {
       assert.equal(data.radar.items["2"].delivery, "SKIP_EVENT");
       assert.equal(data.radar.ledger.length, 0);
       assert.equal(await page.evaluate(() => window.mockWakes || 0), 0);
+      // A later head needs a new decision. Dismiss the prompt once, then
+      // double-click the same button. The host here is only a browser fixture.
+      await page.evaluate(() => {
+        window.nextHead = true;
+        window.fixtureCancel = true;
+      });
+      const wakeButton = pr.getByText(zh ? "续接原任务" : "Wake linked task", {
+        exact: true,
+      });
+      await checkFollow.click();
+      await wakeButton.click();
+      await pr
+        .locator(".routeResult")
+        .getByText(zh ? /已取消/ : /Cancelled/)
+        .waitFor();
+      assert.equal(await page.evaluate(() => window.mockWakes || 0), 0);
+      assert.equal(data.radar.ledger.length, 0);
+      await page.evaluate(() => {
+        window.fixtureCancel = false;
+      });
+      await checkFollow.click();
+      await wakeButton.evaluate((button) => {
+        button.click();
+        button.click();
+      });
+      await pr
+        .locator(".routeResult")
+        .getByText(zh ? "已发往原任务" : "Sent to linked task", { exact: true })
+        .waitFor();
+      await checkFollow.click();
+      await pr.locator(".routeResult b").waitFor();
+      assert.equal(await pr.locator(".routeResult button").count(), 0);
+      assert.equal(await page.evaluate(() => window.mockWakes), 1);
+      assert.equal(await page.evaluate(() => window.mockTarget), "demo");
+      assert.equal(data.radar.ledger.length, 1);
+      assert.equal(data.radar.items["2"].delivery, "SENT");
+      await fit();
       await page.evaluate(async () => {
         await request("off");
         window.fixtureSubscription = false;

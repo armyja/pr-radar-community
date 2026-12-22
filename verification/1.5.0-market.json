@@ -1,0 +1,113 @@
+{
+  "submissionId": "cmxyxzxd601ib2s01vtmvzvmc",
+  "operationId": "cmxyxzt9d01ge3b014vg15rez",
+  "pluginId": "c54bd1b692b5970bb54f70e5d",
+  "releaseId": "c73e2a323c0b1097406059a92",
+  "ghostId": "pr-radar-community",
+  "version": "1.5.0",
+  "source": "ai",
+  "submittedAt": "2026-12-22T16:53:00.715Z",
+  "uploadedPackage": {
+    "sha256": "21b6dc7e41f4a91839ed9ef15ecdb74e1820694bd4eba6f2a535c585619b1403",
+    "sizeBytes": 157988
+  },
+  "releaseRevision": {
+    "releaseId": "c73e2a323c0b1097406059a92",
+    "sha256": "21b6dc7e41f4a91839ed9ef15ecdb74e1820694bd4eba6f2a535c585619b1403",
+    "displayUpdatedAt": "2026-12-22T16:53:00.584Z"
+  },
+  "outcome": "submitted_for_review",
+  "reviewStatus": "approved",
+  "approvedAt": "2026-12-22T16:53:32.247Z",
+  "market": {
+    "state": "available",
+    "version": "1.5.0",
+    "releaseId": "c73e2a323c0b1097406059a92",
+    "reason": null
+  },
+  "checkedAt": "2026-12-22T16:53:32.431Z",
+  "publicCatalog": {
+    "version": "1.5.0",
+    "releaseId": "c73e2a323c0b1097406059a92",
+    "scope": "public"
+  },
+  "priorMarketVersion": "1.1.0",
+  "updatedPermissions": [
+    "agent:observe",
+    "agent:tasks",
+    "tool:pr_route"
+  ],
+  "installedSnapshotSHA256": "21b6dc7e41f4a91839ed9ef15ecdb74e1820694bd4eba6f2a535c585619b1403",
+  "retainedUploadSHA256": "21b6dc7e41f4a91839ed9ef15ecdb74e1820694bd4eba6f2a535c585619b1403",
+  "approvedSHA256": "21b6dc7e41f4a91839ed9ef15ecdb74e1820694bd4eba6f2a535c585619b1403",
+  "releaseNotesMatch": true,
+  "iconPath": "assets/icon.png",
+  "liveReads": {
+    "total": 15,
+    "heldTotal": 15,
+    "pages": [
+      6,
+      6,
+      3
+    ],
+    "unique": 15,
+    "held": 15,
+    "order": true,
+    "probes": [
+      {
+        "matches": true,
+        "st": "HOLD",
+        "ed": false,
+        "gv": true,
+        "ci": "SUCCESS",
+        "acts": [],
+        "watched": false
+      },
+      {
+        "matches": true,
+        "st": "HOLD",
+        "ed": false,
+        "gv": true,
+        "ci": "FAILURE",
+        "acts": [],
+        "watched": false
+      },
+      {
+        "matches": true,
+        "st": "HOLD",
+        "ed": false,
+        "gv": true,
+        "ci": "FAILURE",
+        "acts": [],
+        "watched": false
+      }
+    ]
+  },
+  "settingsRetained": true,
+  "simulations": {
+    "selected": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": false,
+      "timedOut": false
+    },
+    "none": {
+      "ok": true,
+      "wouldDeliver": false,
+      "resultType": "none",
+      "failure": false,
+      "timedOut": false
+    },
+    "failure": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": true,
+      "timedOut": true
+    }
+  },
+  "testScope": "Real read-only PR queries on the installed copy. Isolated browser/engine fixtures for actions, no live task binding or wake.",
+  "localArtifactSHA256": "c152f7c4c19dcf8d382b5867c06cb67b0cf86448b9fa384f3f664981eae65a11",
+  "iconSHA256": "eb94cc0d4a487e2e8f54b308c2e017191f9c6005064457f2dc0d320129460777"
+}
