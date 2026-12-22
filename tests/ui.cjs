@@ -65,7 +65,7 @@ async function check() {
       await page.goto("https://plugin.test/engine");
       await page.evaluate(() => {
         window.cindy = {
-          request: async () => ({ context: { locale: "en" } }),
+          request: async () => (await fetch("/app-context")).json(),
           onHostMessage() {},
           observe: {
             openSession: async ({ sessionId }) => {
@@ -86,6 +86,13 @@ async function check() {
           confirm: async () => ({ ok: true, confirmed: !window.fixtureCancel }),
           host: {
             call: async (_, name, args) => {
+              const meter = {
+                updatedAt: Date.now(),
+                usedPercent: 38,
+                resetsAt: Date.now() + 600000,
+              };
+              if (name === "send_to_session")
+                window.mockWakes = (window.mockWakes || 0) + 1;
               const answer = {
                 get_provider_group: {
                   providerId: args.providerId,
@@ -102,13 +109,16 @@ async function check() {
                   quota: {
                     updatedAt: Date.now(),
                     status: window.fixtureStale ? "stale" : "available",
-                    windows: [
-                      {
-                        remainingPercent: 62,
-                        windowMinutes: 10080,
-                        resetsAt: Date.now() + 600000,
-                      },
-                    ],
+                    windows:
+                      args.agentKind === "codex"
+                        ? [meter]
+                        : [
+                            {
+                              remainingPercent: 62,
+                              windowMinutes: 10080,
+                              resetsAt: Date.now() + 600000,
+                            },
+                          ],
                   },
                 },
                 find_pr_sessions: {
@@ -141,6 +151,8 @@ async function check() {
                   ],
                 },
                 list_tasks: {
+                  totalMatching: 0,
+                  hasMore: false,
                   tasks: [
                     {
                       id: "demo",
@@ -162,7 +174,30 @@ async function check() {
                     provider_device_id: "local",
                   },
                 },
-                get_subscription_usage: { scope: "local", accounts: [] },
+                get_session_quota: {
+                  source: "local",
+                  status: "available",
+                  updatedAt: Date.now(),
+                  windows: [meter],
+                },
+                get_subscription_usage: {
+                  scope: "local",
+                  accounts: window.fixtureSubscription
+                    ? [
+                        {
+                          providerId: "test",
+                          provider: "openai",
+                          accountId: "fixture",
+                          status: "connected",
+                          usageStatus: "available",
+                          updatedAt: Date.now(),
+                          windows: [
+                            { ...meter, resetsAt: meter.resetsAt / 1000 },
+                          ],
+                        },
+                      ]
+                    : [],
+                },
               }[name];
               return answer
                 ? {
@@ -179,7 +214,8 @@ async function check() {
               pageInfo: { hasNextPage: false },
             });
             function pr(n) {
-              const held = n !== 1 && n !== 3;
+              const held =
+                n !== 1 && n !== 3 && !(n === 2 && window.fixtureReleased);
               return {
                 state: "OPEN",
                 number: n,
@@ -187,7 +223,13 @@ async function check() {
                   n === 1
                     ? "fix(mobile): retain scroll position on refresh"
                     : "fix(desktop): restore the selected tab",
-                updatedAt: "2026-01-02",
+                updatedAt: held ? "2026-01-02" : "2026-01-03",
+                timelineItems: list({
+                  id: held ? "added" : "removed",
+                  createdAt: held ? "2026-01-02" : "2026-01-03",
+                  __typename: held ? "LabeledEvent" : "UnlabeledEvent",
+                  label: { name: "awaiting-discussion" },
+                }),
                 headRefOid: "a".repeat(40),
                 baseRefOid: "b".repeat(40),
                 author: { login: "sample" },
@@ -388,6 +430,59 @@ async function check() {
         zh ? "仅角标提醒，不唤醒任务。" : "Badges only. No task wake.",
       );
       assert.equal(data.radar.items["2"].mode, "notify");
+      await page.evaluate(() => {
+        window.fixtureSubscription = true;
+      });
+      await page.evaluate(() =>
+        request("prefs", { provider: "test", reserve: 40, limit: 3 }),
+      );
+      await select.selectOption({ index: 3 });
+      await page
+        .getByText(zh ? "选择原任务" : "Choose original task", { exact: true })
+        .click();
+      await page
+        .getByText(zh ? "确认 · 逐次确认" : "Confirm · Ask each time", {
+          exact: true,
+        })
+        .click();
+      await expect(zh ? "停止跟进，改为仅提醒" : "Stop and notify only");
+      assert.equal(data.radar.items["2"].mode, "confirm");
+      const pr = page.locator("article").filter({ has: select });
+      const checkFollow = pr.getByText(zh ? "核对跟进" : "Check follow-up", {
+        exact: true,
+      });
+      await checkFollow.click();
+      await pr.locator(".routeResult b").waitFor();
+      assert.equal(await pr.locator(".routeResult button").count(), 0);
+      await page.evaluate(() => {
+        window.fixtureReleased = true;
+      });
+      await checkFollow.click();
+      await expect(zh ? "续接原任务" : "Wake linked task");
+      await fit();
+      await pr
+        .getByText(zh ? "跳过本次" : "Skip this change", { exact: true })
+        .click();
+      await expect(
+        zh ? "已跳过本次，继续观察" : "Skipped. Monitoring continues.",
+      );
+      assert.equal(await pr.locator(".routeResult button").count(), 0);
+      assert.equal(data.radar.items["2"].delivery, "SKIP_EVENT");
+      assert.equal(data.radar.ledger.length, 0);
+      assert.equal(await page.evaluate(() => window.mockWakes || 0), 0);
+      await page.evaluate(async () => {
+        await request("off");
+        window.fixtureSubscription = false;
+        window.fixtureReleased = false;
+      });
+      await page
+        .getByText(zh ? "停止跟进，改为仅提醒" : "Stop and notify only", {
+          exact: true,
+        })
+        .click();
+      await expect(
+        zh ? "仅角标提醒，不唤醒任务。" : "Badges only. No task wake.",
+      );
       await fit();
       await page.locator("#tabs button").nth(2).click();
       await expect(zh ? "检查主干代码" : "Check mainline");

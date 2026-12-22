@@ -2,13 +2,13 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
   "command": "pr-radar-community",
   "description": "社区看板，跟进 makecindy/cindy 的 PR，等待讨论时暂停，用空余额度筛查主干回归线索。",
-  "whenToUse": "查看 makecindy/cindy 我的开放 PR、讨论等待、当前提交的 CI 和人审，检查 Cindy PR 巡检余量或获取已复现问题的修复清单。",
+  "whenToUse": "查看 makecindy/cindy 我的开放 PR、等待讨论、当前 CI 与人审，核对某条 PR 移标后能否续接或为何暂停，检查巡检余量或获取已复现问题的修复清单。",
   "locales": {
     "en": "locales/en.json",
     "zh-CN": "locales/zh-CN.json"
@@ -75,6 +75,23 @@
             "description": "仅查面板中已关注的 PR"
           }
         }
+      }
+    },
+    {
+      "name": "pr_route",
+      "description": "一次只读核对 makecindy/cindy 自己或已关注的 PR、CI、人审与续接条件。读取 api.github.com 和本机关联、任务、订阅，不改跟进或唤醒。st 为状态，ed 为本事件已确认受理，gv 为本轮处置已核实，均不代表修复或批准。acts 仅指面板「核对跟进」可确认的操作，w 续接，s 跳过。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "本人的或面板已关注的 PR 编号"
+          }
+        },
+        "required": ["number"]
       }
     },
     {
@@ -165,7 +182,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "开启后就地显示状态和暂停入口。可单独开启深度和行为巡检，轮换复查历史模块并比较测试结果。新增范围需要确认，保留现有配置。",
+  "releaseNotes": "新增「核对跟进」，一次查看当前提交、CI、人审和暂缓原因。可为单条 PR 选择「逐次确认」，移标或后续变化时由你决定续接或跳过。保留现有跟进方式和配置，无新增权限。",
   "mcpApps": {
     "host": {
       "settings": [

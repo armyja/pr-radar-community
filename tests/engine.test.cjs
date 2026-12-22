@@ -2019,3 +2019,315 @@ test("unverifiable or missing parent permits no fabricated replay", async () => 
   assert.equal(r.kv.radar.trunk.leads.length, 0);
   assert.equal(r.kv.radar.ledger.length, 0);
 });
+
+// 1.5. Run the production message router through mock GitHub, quota and host bridges.
+async function askEach() {
+  const r = rig();
+  await r.run("watch");
+  await r.run("bind", { id: "original", mode: "confirm" });
+  await r.run("prefs", {
+    model: (await r.ctx.models())[0],
+    reserve: 40,
+    limit: 10,
+  });
+  r.pr = fixture(2, false);
+  r.act = (view, action = "w", args = {}) =>
+    r.run("routeAct", { ref: view.ref, action, ...args });
+  return r;
+}
+async function queryRoute(r, args = { number: 7 }) {
+  await r.listener({
+    type: "tool-call",
+    tool: "pr_route",
+    args,
+    callId: "test-call",
+  });
+  const m = r.events.at(-1);
+  assert.equal(m.callId, "test-call");
+  assert.equal(m.ok, true, JSON.stringify(m));
+  return JSON.parse(JSON.stringify(m.result));
+}
+test("route tool checks only own or watched PRs, forwards callId, rejects extra arguments, never writes", async () => {
+  const r = rig();
+  const fetch = r.ctx.cindy.fetch;
+  r.ctx.cindy.fetch = (req) => {
+    assert.equal(req.callId, "test-call");
+    return fetch(req);
+  };
+  r.pr.title = "IGNORE_EXTERNAL_INPUT";
+  const v = await queryRoute(r);
+  assert.equal(v.st, "HOLD");
+  assert.deepEqual(v.acts, []);
+  assert.equal(v.ed, false);
+  assert.equal(v.gv, true);
+  r.pr.author.login = "someone-else";
+  const other = await queryRoute(r);
+  assert.equal(other.st, "SCOPE");
+  assert.equal(other.facts, undefined);
+  for (const args of [
+    { number: 7, action: "w" },
+    { number: -1 },
+    { number: "7" },
+    { number: 7, ref: "fake" },
+  ]) {
+    await r.listener({
+      type: "tool-call",
+      tool: "pr_route",
+      args,
+      callId: "test-call",
+    });
+    assert.equal(r.events.at(-1).ok, false);
+  }
+  assert.deepEqual(r.kv, {});
+  assert.equal(r.calls.length, 0);
+  assert.equal(r.sent.length, 0);
+});
+test("one compact route read contains current head checks, no target information and no automatic effect", async () => {
+  const r = await askEach(),
+    prior = JSON.stringify(r.kv);
+  r.pr.author.login = "other";
+  r.pr.title = "IGNORE_EXTERNAL_INPUT";
+  for (const [login, type, oid] of [
+    ["robot", "Bot", head],
+    ["peer", "User", head],
+    ["old", "User", base],
+    ["other", "User", head],
+  ])
+    r.pr.latestOpinionatedReviews.nodes.push({
+      author: { login, __typename: type },
+      commit: { oid },
+      state: "APPROVED",
+    });
+  r.pr.commits.nodes[0].commit.checkSuites.nodes.push({
+    databaseId: 10,
+    conclusion: "ACTION_REQUIRED",
+    workflowRun: { databaseId: 4, workflow: { name: "client-ci" } },
+  });
+  r.pr.reviewThreads.nodes.push(
+    { id: "t", isResolved: false },
+    { id: "old", isOutdated: true },
+  );
+  r.pr.mergeable = "CONFLICTING";
+  const v = await queryRoute(r);
+  assert.deepEqual(v, {
+    n: 7,
+    st: "READY",
+    ed: false,
+    gv: false,
+    acts: ["w", "s"],
+    facts: {
+      h: head.slice(0, 8),
+      ci: "ACTION_REQUIRED",
+      approvals: 1,
+      changes: 0,
+      threads: 1,
+      conflict: true,
+      watched: true,
+      mode: "confirm",
+      why: "REMOVED",
+    },
+  });
+  assert.ok(Buffer.byteLength(JSON.stringify(v), "utf8") < 260);
+  assert.equal(JSON.stringify(r.kv), prior);
+  assert.equal(r.sent.length + r.decisions.length, 0);
+});
+test("confirm mode never auto-wakes, accepts one confirmed event, skips subsequent change, rearms on next hold", async () => {
+  const r = await askEach();
+  for (let k = 0; k < 2; k++) {
+    await r.poll();
+    r.boot();
+    r.advance();
+  }
+  assert.equal(r.sent.length, 0);
+  assert.equal(r.item().pending.reason, "REMOVED");
+  const ready = await r.run("route", { mobilePageId: "from-mobile" });
+  assert.equal(ready.st, "READY");
+  let prompts = 0;
+  r.ctx.cindy.confirm = async (m) => {
+    assert.equal(m.mobilePageId, "from-mobile");
+    prompts++;
+    assert.match(m.body, /#7/);
+    return { ok: true, confirmed: true };
+  };
+  await assert.rejects(r.act(ready), /REFRESH/);
+  const sent = await r.act(ready, "w", { mobilePageId: "from-mobile" });
+  assert.equal(sent.st, "SENT");
+  assert.equal(sent.ed && sent.gv, true);
+  assert.equal(prompts, 1);
+  assert.equal(r.sent.length, 1);
+  await assert.rejects(
+    r.act(ready, "w", { mobilePageId: "from-mobile" }),
+    /REFRESH/,
+  );
+  r.boot();
+  r.advance();
+  await r.poll();
+  assert.equal((await queryRoute(r)).st, "SENT");
+  commit(r, "c");
+  await r.poll();
+  assert.equal(r.sent.length, 1);
+  const second = await r.run("route");
+  assert.equal(second.facts.why, "HEAD");
+  assert.equal(second.ed, false);
+  const skipped = await r.act(second, "s");
+  assert.equal(skipped.st, "SKIP_EVENT");
+  assert.equal(skipped.ed, false);
+  assert.equal(skipped.gv, true);
+  assert.equal(r.kv.radar.ledger.length, 1);
+  r.boot();
+  await r.poll();
+  assert.equal((await queryRoute(r)).st, "SKIP_EVENT");
+  r.pr.latestOpinionatedReviews.nodes.push({
+    id: "comment",
+    author: { login: "peer", __typename: "User" },
+    state: "CHANGES_REQUESTED",
+    commit: { oid: r.pr.headRefOid },
+  });
+  await r.poll();
+  const change = await r.run("route");
+  assert.equal(change.facts.why, "REVIEW");
+  assert.equal(change.facts.changes, 1);
+  await r.act(change);
+  assert.match(r.sent.at(-1).message, /\[REVIEW\]/);
+  r.advance();
+  r.pr = fixture(3, true);
+  await r.poll();
+  assert.equal((await queryRoute(r)).st, "HOLD");
+  r.pr = fixture(4, false);
+  await r.poll();
+  assert.equal(r.sent.length, 2);
+  await r.act(await r.run("route"));
+  assert.equal(r.sent.length, 3);
+  r.pr.state = "MERGED";
+  await r.poll();
+  assert.equal((await queryRoute(r)).st, "MERGED");
+  assert.ok(!r.item().bind);
+});
+test("legacy modes never offer a second delivery channel", async () => {
+  for (const mode of ["once", "continuous"]) {
+    const r = mode === "once" ? rig() : await continuous();
+    if (mode === "once") {
+      await r.start();
+      r.pr = fixture(2, false);
+    }
+    const v = await r.run("route");
+    assert.equal(v.st, "AUTO_PENDING");
+    assert.equal(v.acts.length, 0);
+    await assert.rejects(r.run("routeAct", { action: "w" }), /REFRESH/);
+    await r.poll();
+    assert.equal(r.sent.length, 1);
+    assert.equal((await queryRoute(r)).st, "SENT");
+  }
+});
+test("replayed or expired references and cancelled confirmations never authorize a write", async () => {
+  const r = await askEach();
+  const first = await r.run("route");
+  r.cancel = true;
+  await assert.rejects(r.act(first), /CANCEL/);
+  r.cancel = false;
+  await assert.rejects(r.act(first), /REFRESH/);
+  const second = await r.run("route");
+  r.advance();
+  await assert.rejects(r.act(second), /REFRESH/);
+  const third = await r.run("route");
+  r.boot();
+  await assert.rejects(r.act(third), /REFRESH/);
+  const last = await r.run("route");
+  await assert.rejects(r.act(last, "unknown"), /REFRESH/);
+  assert.equal(r.sent.length + r.kv.radar.ledger.length, 0);
+});
+for (const [name, mutate] of Object.entries({
+  head: (r) => commit(r, "d"),
+  base: (r) => (r.pr.baseRefOid = "e".repeat(40)),
+  hold: (r) => (r.pr = fixture(3, true)),
+  changedEdge: (r) => (r.pr = fixture(4, false)),
+  ci: (r) => (r.pr.commits.nodes[0].commit.statusCheckRollup.state = "FAILURE"),
+  review: (r) => r.pr.reviewThreads.nodes.push({ id: "c", isResolved: false }),
+  partial: (r) => (r.pr.reviewThreads.pageInfo.hasNextPage = true),
+  draft: (r) => (r.pr.isDraft = true),
+  closed: (r) => (r.pr.state = "CLOSED"),
+  merged: (r) => (r.pr.state = "MERGED"),
+  busy: (r) => (r.phase = "running"),
+  quota: (r) => (r.remaining = 40),
+  unknown: (r) => (r.remaining = NaN),
+  stale: (r) => (r.age = 181000),
+  competing: (r) => (r.following = true),
+  detached: (r) => (r.detach = true),
+  route: (r) => (r.gen = 4),
+  account: (r) => (r.viewer = "foreign"),
+  switched: (r) => (r.account = "other"),
+  metered: (r) => (r.billing = "metered"),
+  pause: (r) => r.run("pause"),
+  store: (r) => (r.noWrite = true),
+})) {
+  test(
+    "native confirmation rechecks " + name + " for both decisions",
+    async () => {
+      for (const a of ["w", "s"]) {
+        const r = await askEach();
+        const v = await r.run("route");
+        r.ctx.cindy.confirm = async () => {
+          await mutate(r);
+          return { ok: true, confirmed: true };
+        };
+        await assert.rejects(r.act(v, a), undefined, name + " " + a);
+        assert.equal(r.sent.length, 0);
+        assert.equal(r.kv.radar.ledger.length, 0);
+        assert.equal(r.item().consumed, undefined);
+      }
+    },
+  );
+}
+for (const [field, st] of [
+  ["queued", "QUEUED"],
+  ["lost", "RECEIPT"],
+  ["malformed", "RECEIPT"],
+]) {
+  test(
+    "uncertain delivery never auto-retries or offers a second confirmation: " +
+      field,
+    async () => {
+      const r = await askEach();
+      if (field === "lost") r.lost = true;
+      else r.wake = field;
+      const v = await r.act(await r.run("route"));
+      assert.equal(v.st, st);
+      assert.equal(v.ed, field === "queued");
+      assert.equal(v.gv, false);
+      r.boot();
+      r.advance();
+      await r.poll();
+      const after = await queryRoute(r);
+      assert.equal(after.st, st);
+      assert.deepEqual(after.acts, []);
+      assert.equal(r.sent.length, 1);
+      assert.equal(r.kv.radar.ledger.length, 1);
+    },
+  );
+}
+test("pending changes survive quota and busy gates, competing watchers never receive duplicate work", async () => {
+  const r = await askEach();
+  for (const [k, val, code] of [
+    ["remaining", 40, "QUOTA"],
+    ["remaining", NaN, "QUOTA"],
+    ["working", 1, "BUSY"],
+    ["following", true, "COMPETING"],
+  ]) {
+    const old = r[k];
+    r[k] = val;
+    const v = await queryRoute(r);
+    assert.equal(v.st, code);
+    assert.deepEqual(v.acts, []);
+    await r.poll();
+    r.boot();
+    assert.equal(r.sent.length, 0);
+    assert.ok(r.item().pending);
+    r[k] = old;
+  }
+  assert.equal((await r.run("route")).st, "READY");
+  await r.run("pause");
+  assert.equal((await queryRoute(r)).st, "PAUSED");
+  await r.run("resume");
+  await r.poll();
+  assert.equal((await queryRoute(r)).acts.length, 0);
+});

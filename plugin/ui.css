@@ -114,6 +114,17 @@ button:disabled {
   color: light-dark(white, #09291d);
   border-color: transparent;
 }
+.routeResult:not([hidden]) {
+  margin: 10px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--tint);
+  border: 1px solid var(--line);
+}
+.routeResult .bar button {
+  flex: 1 1 108px;
+  min-height: 44px;
+}
 #tabs {
   margin: 14px 0 8px;
   gap: 4px;

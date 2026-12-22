@@ -1,7 +1,7 @@
 {
   "name": "Cindy PR Radar",
   "description": "Community dashboard for makecindy/cindy that pauses PR work during discussion and screens recent mainline changes with spare capacity.",
-  "whenToUse": "See my open makecindy/cindy PRs, discussion holds, CI and human reviews on the latest commit, check Radar capacity or get a repair checklist for a reproduced issue.",
+  "whenToUse": "See my open makecindy/cindy PRs, holds, CI and reviews, check whether a PR can resume after label removal or why it is paused, check Radar capacity or get a repair checklist.",
   "panel": {
     "title": "Cindy PR Radar"
   },
@@ -44,6 +44,14 @@
     },
     "enable_mainline": {
       "description": "Only on explicit request, ask for native confirmation to enable independent mainline checks with the verified local subscription. Requires no watched PRs and automation off. Read radar_health first."
+    },
+    "pr_route": {
+      "description": "One read-only check of an owned or watched makecindy/cindy PR, CI, human reviews and follow-up gates via api.github.com and local task and subscription data. No changes or wakes. st is status, ed means accepted, gv verifies this disposition only, never a fix or approval. acts are panel-only choices in Check follow-up, w to wake or s to skip.",
+      "parameters": {
+        "/properties/number": {
+          "description": "Number of an owned or watched PR"
+        }
+      }
     }
   }
 }

@@ -1,0 +1,113 @@
+{
+  "hostVersion": "0.1.201",
+  "sourceCommit": "608351c0cd03f9e59894b0b4e52e64197074d6b4",
+  "matchingSourceAvailable": false,
+  "basis": "Shipped contracts, Forge and actual installed plugin reads. Official build object and tag both unresolved.",
+  "preflight": {
+    "ok": true,
+    "checked": true,
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.5.0",
+    "authoring": {
+      "pluginIcon": {
+        "source": "bundled",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "已预检当前源码。未生成交付产物或安装插件。"
+  },
+  "install": {
+    "ok": true,
+    "action": "updated",
+    "id": "pr-radar-community",
+    "name": "Cindy PR 巡检",
+    "version": "1.5.0",
+    "enabled": true,
+    "instanceId": "_ns__local__pr-radar-community",
+    "namespace": "local",
+    "publishTargets": [
+      "public"
+    ],
+    "authoring": {
+      "pluginIcon": {
+        "source": "bundled",
+        "file": "assets/icon.png"
+      }
+    },
+    "note": "插件已完成校验、打包和原位更新；原有启用状态、配置与数据保持不变。"
+  },
+  "settingsRetained": true,
+  "version": "1.5.0",
+  "guard": true,
+  "timer": true,
+  "watched": [
+    0,
+    0
+  ],
+  "used": [
+    0,
+    0
+  ],
+  "board": {
+    "open": 15,
+    "held": 15
+  },
+  "checks": [
+    {
+      "matchesBoard": true,
+      "st": "HOLD",
+      "ed": false,
+      "gv": true,
+      "ci": "SUCCESS",
+      "acts": [],
+      "watched": false,
+      "payloadBytes": 180
+    },
+    {
+      "matchesBoard": true,
+      "st": "HOLD",
+      "ed": false,
+      "gv": true,
+      "ci": "FAILURE",
+      "acts": [],
+      "watched": false,
+      "payloadBytes": 180
+    }
+  ],
+  "simulations": {
+    "selected": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": false,
+      "timedOut": false
+    },
+    "unselected": {
+      "ok": true,
+      "wouldDeliver": false,
+      "resultType": "none",
+      "failure": false,
+      "timedOut": false
+    },
+    "timeout": {
+      "ok": true,
+      "wouldDeliver": true,
+      "resultType": "block",
+      "failure": true,
+      "timedOut": true
+    }
+  },
+  "tests": {
+    "engine": 160,
+    "ui": 5
+  },
+  "limits": "Native consent, task delivery and skip exercised with isolated fixtures only. No actual wake, binding, GitHub write, phone interaction or submission.",
+  "package": {
+    "file": "pr-radar-community-1.5.0.cindy",
+    "sha256": "449d46821d32c51940de480b86a05936f440764dd3115db41cf692ddad6cb55f",
+    "iconSHA256": "eb94cc0d4a487e2e8f54b308c2e017191f9c6005064457f2dc0d320129460777",
+    "all12FilesMatchSource": true
+  },
+  "time": "2026-12-23T00:49:07+08:00"
+}

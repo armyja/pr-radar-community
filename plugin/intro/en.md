@@ -2,6 +2,12 @@
 
 An independent community plugin. Open the dashboard to see your open PRs or follow another by number. Sign in with GitHub CLI on the host or configure a read-only fallback in desktop plugin details. Network reads go to api.github.com. No GitHub writes, changes to existing watchers or schedules.
 
+### Check why a PR has not resumed
+
+Tap Check follow-up on a PR, or ask “Check follow-up for Cindy PR #123” with an owned or watched number. One read checks the current head, CI, human reviews, unresolved threads, conflicts and blockers. It never binds or wakes a task.
+
+To decide on each change, select Ask each time in Watching, then Choose original task and link a dedicated task. Confirm a subscription and wake budget in AI setup. After a hold is lifted or another material change occurs, tap Check follow-up. If eligible, choose Wake linked task or Skip this change. Both require Cindy confirmation. Waking costs one unit. Skipping uses none. Check again after changes or two minutes. For queued or uncertain deliveries, open the original task to verify. Radar will not resend. Existing automatic modes are unchanged.
+
 ### Open an existing task
 
 Mine and Watching put open PRs without discussion holds first, before paginating. On-hold PRs follow, with finished ones last. Use Open task under a PR or choose from Linked tasks when several exist. Cindy confirms mobile navigation. Desktop navigation requires task viewing permission. Opening a task sends no messages and changes no follow-up settings.
@@ -38,7 +44,7 @@ For recent changes, only after you choose Enable ACP mainline analysis and confi
 
 ### After a discussion hold
 
-In Watching choose Notify only (default), One read-only recheck or Continuous follow-up on each PR. Choose the original dedicated idle local task and confirm, even during a hold. Existing links stay one-shot. Keep other GitHub watchers in place and choose Notify only if there is competition.
+In Watching choose Notify only (default), One read-only recheck, Continuous follow-up or Ask each time on each PR. Choose the original dedicated idle local task and confirm, even during a hold. Existing links keep their selected mode. Keep other GitHub watchers in place and choose Notify only if there is competition.
 
 While Cindy runs on the computer, Radar checks about every two minutes and badges changes. An observed hold stops new model work on that PR. With AI enabled, a verified removal on an open PR can wake the linked task. Removal is not approval. Continuous mode sends material changes to the same task, including new commits, current human reviews, unresolved threads, failed or blocked CI and conflicts. Local fixes and verification stay within previous authorization. PR follow-up makes no new tasks, claims, comments, pushes or merges.
 
@@ -60,6 +66,6 @@ Choose a local native subscription decision model in AI setup. Enable mainline a
 
 Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard. Separate manual allocations require confirmation and can incur charges.
 
-### Plugin feedback · v1.4.0
+### Plugin feedback · v1.5.0
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.

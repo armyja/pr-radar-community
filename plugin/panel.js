@@ -43,6 +43,28 @@ const names = {
   notify: ["仅提醒", "Notify only"],
   once: ["只读复核一次", "One read-only recheck"],
   continuous: ["持续自动跟进", "Continuous follow-up"],
+  confirm: ["逐次确认", "Ask each time"],
+  READY: ["本次可以续接", "Ready for your decision"],
+  ARMED: ["等待下一次移标", "Waiting for the next removal"],
+  AUTO_PENDING: [
+    "已交给自动跟进，等待下一轮复核",
+    "Automatic follow-up pending the next check",
+  ],
+  PAUSED: ["已手动暂停", "Manually paused"],
+  UNWATCHED: ["尚未关注，仅查看状态", "Not watched. View only."],
+  NOTIFY: ["仅提醒，不唤醒任务", "Notify only. No task wake."],
+  UNCHANGED_PR: ["还没有新变化", "No new changes"],
+  SKIP_EVENT: ["已跳过本次，继续观察", "Skipped. Monitoring continues."],
+  SCOPE: [
+    "仅可查看本人或已关注的 PR",
+    "Only owned or watched PRs are available",
+  ],
+  PARTIAL: [
+    "提交或检查信息不全，暂缓判断",
+    "Incomplete head or checks. Decision deferred.",
+  ],
+  ENDED: ["跟进已结束", "Follow-up ended"],
+  UNAVAILABLE: ["暂时无法核实，请重新核对", "Unable to verify. Check again."],
   COMPETING: [
     "已有跟进或多个关联。保留原跟进，巡检可选仅提醒。",
     "Another watcher or multiple associations. Keep the original watcher and use notify only.",
@@ -276,7 +298,7 @@ function request(op, data = {}) {
     };
     const timer = setTimeout(
       () => done({ error: "TIMEOUT" }),
-      op === "manual" ? 160000 : 90000,
+      ["manual", "routeAct"].includes(op) ? 160000 : 90000,
     );
     pending.set(requestId, done);
     send();
@@ -573,6 +595,106 @@ function relatedTasks(a, r) {
     "multiTask",
   );
 }
+function routeControl(a, actions, n) {
+  const box = el(a, "div", null, "routeResult");
+  box.setAttribute("aria-live", "polite");
+  box.hidden = true;
+  const probe = btn(actions, t("核对跟进", "Check follow-up"), () => check());
+  async function check(action, ref) {
+    box.hidden = false;
+    box.replaceChildren();
+    probe.disabled = true;
+    const stage = action
+      ? t("等待确认并复核…", "Confirming and rechecking…")
+      : t("正在核对跟进…", "Checking follow-up…");
+    probe.textContent = stage;
+    el(box, "p", stage);
+    try {
+      const v = await request(action ? "routeAct" : "route", {
+        n,
+        action,
+        ref,
+      });
+      box.replaceChildren();
+      const f = v.facts;
+      el(box, "b", label(v.st), v.gv || v.st === "READY" ? "good" : "warn");
+      if (f) {
+        el(
+          box,
+          "p",
+          [
+            f.h,
+            "CI · " + label(f.ci),
+            t("人审通过 ", "Approvals ") + f.approvals,
+            t("要求修改 ", "Changes ") + f.changes,
+            t("未解决 ", "Threads ") + f.threads,
+            f.conflict === null
+              ? t("冲突未知", "Merge unknown")
+              : f.conflict
+                ? t("有冲突", "Conflict")
+                : t("无冲突", "No conflict"),
+            f.why && label(f.why),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
+      }
+      if (v.st === "QUEUED")
+        el(
+          box,
+          "p",
+          t("尚未确认任务开始，不会重复发送。", "Start unverified. No resend."),
+        );
+      if (v.st === "SENT")
+        el(
+          box,
+          "p",
+          t(
+            "原任务已受理，请在任务中查看处理结果。",
+            "Accepted. Open the linked task to check progress.",
+          ),
+        );
+      if (v.ref && v.acts.length) {
+        el(
+          box,
+          "p",
+          t(
+            "移标不代表批准。续接占用一份额度，跳过不扣份数。",
+            "Removal is not approval. A wake costs one unit. Skipping is free.",
+          ),
+        );
+        const buttons = bar(box);
+        if (v.acts.includes("w"))
+          btn(
+            buttons,
+            t("续接原任务", "Wake linked task"),
+            () => check("w", v.ref),
+            "primary",
+          );
+        if (v.acts.includes("s"))
+          btn(buttons, t("跳过本次", "Skip this change"), () =>
+            check("s", v.ref),
+          );
+      }
+      if (action) {
+        for (const stale of a.querySelectorAll(".oldProgress")) stale.remove();
+        flash(label(v.st), !v.gv);
+      }
+    } catch (e) {
+      box.replaceChildren();
+      el(
+        box,
+        "p",
+        label(e.message) + " · " + t("请重新核对跟进", "Check follow-up again"),
+        "warn",
+      );
+      throw e;
+    } finally {
+      probe.disabled = false;
+      probe.textContent = t("核对跟进", "Check follow-up");
+    }
+  }
+}
 function row(r) {
   const n = r.n,
     i = r.track,
@@ -631,6 +753,7 @@ function row(r) {
     ),
   );
   const actions = bar(a);
+  routeControl(a, actions, n);
   if (!i) {
     if (!closed)
       btn(actions, t("＋ 关注", "＋ Follow"), async () => {
@@ -645,7 +768,7 @@ function row(r) {
     btn(actions, i.manual ? t("继续观察", "Resume") : t("暂停", "Pause"), () =>
       update(i.manual ? "resume" : "pause", { n }),
     );
-  if (i.problem) el(a, "p", label(i.problem), "warn");
+  if (i.problem) el(a, "p", label(i.problem), "warn oldProgress");
   if (!closed && !i.manual && !r.held && !r.uncertain && !r.draft) {
     btn(actions, t("筛查线索", "Screen"), async () => {
       await update("check", { n });
@@ -659,9 +782,24 @@ function row(r) {
     if (i.finding) evidence(a, r, i);
   }
   if (i.pending)
-    el(a, "p", t("等待复核额度与空闲状态", "Waiting for quota and idle task"));
+    el(
+      a,
+      "p",
+      i.mode === "confirm"
+        ? t(
+            "有新变化，点「核对跟进」决定是否续接。",
+            "New change. Check follow-up to decide.",
+          )
+        : t("等待复核额度与空闲状态", "Waiting for quota and idle task"),
+      "oldProgress",
+    );
   if (i.delivery)
-    el(a, "p", t("续接回执 · ", "Wake receipt · ") + label(i.delivery));
+    el(
+      a,
+      "p",
+      t("上次处理 · ", "Last outcome · ") + label(i.delivery),
+      "oldProgress",
+    );
   const manage = el(a, "section", null, "line");
   if (!closed) {
     el(
@@ -677,6 +815,7 @@ function row(r) {
           stamp(i.progress.time) +
           " · " +
           label(i.progress.kind),
+        "oldProgress",
       );
     if (i.bound) {
       el(
@@ -697,13 +836,14 @@ function row(r) {
                   : i.active
                     ? t("持续观察实质变化", "Watching for changes")
                     : t("等待下一次移标", "Armed for next removal")),
+        "oldProgress",
       );
       btn(manage, t("停止跟进，改为仅提醒", "Stop and notify only"), () =>
         update("unbind", { n }),
       );
     }
     if (!i.manual) {
-      const modes = ["notify", "once", "continuous"];
+      const modes = ["notify", "once", "continuous", "confirm"];
       const x = select(manage, modes.map(label));
       x.setAttribute("aria-label", t("移标后", "After release") + " #" + n);
       x.selectedIndex = Math.max(0, modes.indexOf(i.mode));
@@ -723,15 +863,20 @@ function row(r) {
         el(
           controls,
           "p",
-          mode === "continuous"
+          mode === "confirm"
             ? t(
-                "移标后，提交、人审、线程、CI 受阻和冲突变化可再次唤醒同一任务。仅在已有授权内修复验证。",
-                "After removal, new commits, reviews, threads, blocked checks and conflicts can wake the same task again. Existing authorization only.",
+                "移标或之后有实质变化时，点「核对跟进」选择续接或跳过。每次都需确认，不会自动唤醒。",
+                "After removal or later changes, use Check follow-up to wake or skip. No automatic wakes.",
               )
-            : t(
-                "每次确认移标后，只唤醒一次进行只读复核。",
-                "One read-only wake per confirmed removal.",
-              ),
+            : mode === "continuous"
+              ? t(
+                  "移标后，提交、人审、线程、CI 受阻和冲突变化可再次唤醒同一任务。仅在已有授权内修复验证。",
+                  "After removal, new commits, reviews, threads, blocked checks and conflicts can wake the same task again. Existing authorization only.",
+                )
+              : t(
+                  "每次确认移标后，只唤醒一次进行只读复核。",
+                  "One read-only wake per confirmed removal.",
+                ),
         );
         el(
           controls,
@@ -1549,7 +1694,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.4.0");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.5.0");
   el(
     help,
     "p",

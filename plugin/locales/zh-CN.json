@@ -1,7 +1,7 @@
 {
   "name": "Cindy PR 巡检",
   "description": "社区看板，跟进 makecindy/cindy 的 PR，等待讨论时暂停，用空余额度筛查主干回归线索。",
-  "whenToUse": "查看 makecindy/cindy 我的开放 PR、讨论等待、当前提交的 CI 和人审，检查 Cindy PR 巡检余量或获取已复现问题的修复清单。",
+  "whenToUse": "查看 makecindy/cindy 我的开放 PR、等待讨论、当前 CI 与人审，核对某条 PR 移标后能否续接或为何暂停，检查巡检余量或获取已复现问题的修复清单。",
   "panel": {
     "title": "Cindy PR 巡检"
   },
@@ -23,6 +23,14 @@
     },
     "enable_mainline": {
       "description": "仅应用户明确要求，在无已关注 PR、自动工作关闭时请求本机确认，用选定的已核验原生订阅开启独立主干。必须先读 radar_health。"
+    },
+    "pr_route": {
+      "description": "一次只读核对 makecindy/cindy 自己或已关注的 PR、CI、人审与续接条件。读取 api.github.com 和本机关联、任务、订阅，不改跟进或唤醒。st 为状态，ed 为本事件已确认受理，gv 为本轮处置已核实，均不代表修复或批准。acts 仅指面板「核对跟进」可确认的操作，w 续接，s 跳过。",
+      "parameters": {
+        "/properties/number": {
+          "description": "本人的或面板已关注的 PR 编号"
+        }
+      }
     }
   }
 }
