@@ -763,6 +763,217 @@ function mineStatus(s) {
     wakesAllowed: canWake(s),
   };
 }
+const routeThreshold = 10;
+function routeGuardStatus(s) {
+  const g = s.routeGuard || {};
+  return {
+    enabled: !!g.enabled,
+    routeId: g.routeId || null,
+    routeName: g.routeName || null,
+    onlyWhenRisky: g.onlyWhenRisky !== false,
+    reserve: Number.isInteger(g.reserve) ? g.reserve : routeThreshold,
+    switchedCount: Object.keys(g.switched || {}).length,
+    lastCheckedAt: g.lastCheckedAt || null,
+    problem: g.problem || null,
+  };
+}
+async function listCustomRoutes() {
+  let r;
+  try {
+    r = await host("list_available_models", { overview: true });
+  } catch {
+    throw Error("ROUTES_READ");
+  }
+  const choices = Array.isArray(r.choices) ? r.choices : [];
+  const members = r.members && typeof r.members === "object" ? r.members : {};
+  const routes = [];
+  for (const c of choices) {
+    if (
+      c?.kind !== "custom" ||
+      c.select?.device !== "local" ||
+      typeof c.select?.model_group !== "string" ||
+      !c.select.model_group ||
+      c.select.model_group.length > 64
+    )
+      continue;
+    const mRefs = Array.isArray(c.members) ? c.members : [];
+    const subscriptionOnly =
+      mRefs.length > 0 &&
+      mRefs.every((x) => members[x?.member]?.billing === "subscription");
+    routes.push({
+      id: c.select.model_group,
+      name: String(c.name || c.select.model_group).slice(0, 64),
+      strategy: typeof c.strategy === "string" ? c.strategy : "expiring",
+      autoSwitch: !!c.auto_switch,
+      available: c.available !== false,
+      models: Array.isArray(c.models) ? c.models.slice(0, 6) : [],
+      subscriptionOnly,
+    });
+  }
+  return { routes, catalog: r };
+}
+async function riskOfTask(id, rt, catalog, threshold = routeThreshold) {
+  if (rt.fallback_enabled || rt.route_source?.managed_by)
+    return { managed: true, risky: false, reason: null };
+  const base = rt.baseline || rt.effective;
+  if (!base?.model || !base?.provider_id)
+    return { managed: false, risky: false, reason: null };
+  const sources = catalog?.sources || {};
+  const members = catalog?.members || {};
+  const pools = catalog?.pools || {};
+  let sawPool = false;
+  for (const m of Object.values(members)) {
+    const src = sources[m?.source];
+    if (
+      !src ||
+      src.provider_device_id !== "local" ||
+      src.provider_id !== base.provider_id ||
+      m.model !== base.model ||
+      (base.harness && m.agent_kind && m.agent_kind !== base.harness)
+    )
+      continue;
+    if (m.available === false)
+      return { managed: false, risky: true, reason: "MODEL_UNAVAILABLE" };
+    for (const pid of Array.isArray(m.pools) ? m.pools : []) {
+      const p = pools[pid];
+      if (p?.unit === "percent" && Number.isFinite(p.remaining)) {
+        sawPool = true;
+        if (p.remaining <= threshold)
+          return { managed: false, risky: true, reason: "MODEL_LOW" };
+      }
+    }
+  }
+  if (!sawPool) {
+    try {
+      const q = await host("get_session_quota", { sessionId: id });
+      if (
+        q?.ok === true &&
+        ["exhausted", "quota_exceeded"].includes(q.status)
+      )
+        return { managed: false, risky: true, reason: "MODEL_LOW" };
+      if (
+        q?.ok === true &&
+        q.status === "available" &&
+        Array.isArray(q.windows) &&
+        q.windows.length &&
+        remaining(q.windows, 1) <= threshold
+      )
+        return { managed: false, risky: true, reason: "MODEL_LOW" };
+    } catch {}
+  }
+  return { managed: false, risky: false, reason: null };
+}
+async function syncRouteGuard(s, stamp, force = false) {
+  const g = s.routeGuard;
+  if (!s.mine || !s.owner || !g?.routeId || (!force && !g.enabled))
+    return { switched: 0, skipped: 0, dirty: false };
+  let dirty = false,
+    switched = 0,
+    skipped = 0;
+  try {
+    const { routes, catalog } = await listCustomRoutes();
+    const target = routes.find((x) => x.id === g.routeId);
+    if (!target || !target.available) {
+      g.problem = "ROUTE_GONE";
+      g.lastCheckedAt = now();
+      return { switched: 0, skipped: 0, dirty: true };
+    }
+    g.routeName = target.name;
+    delete g.problem;
+    g.switched ||= {};
+    const threshold = Number.isInteger(g.reserve) ? g.reserve : routeThreshold;
+    const candidates = active(s).filter(
+      (i) => i.fromMine && !i.manual && !i.unknown,
+    );
+    for (const item of candidates) {
+      if (stamp !== undefined && stamp !== epoch) break;
+      try {
+        const live = await originalTasks(item.n);
+        if (live.length !== 1) {
+          skipped++;
+          continue;
+        }
+        const id = live[0].id;
+        const rt = await host("get_session_runtime", { session_id: id });
+        if (
+          rt.session_id !== id ||
+          rt.active !== false ||
+          !["completed", "idle", "finished"].includes(rt.phase) ||
+          rt.pending ||
+          !Number.isSafeInteger(rt.generation) ||
+          rt.generation < 0
+        ) {
+          skipped++;
+          continue;
+        }
+        const risk = await riskOfTask(id, rt, catalog, threshold);
+        if (risk.managed || (!force && !risk.risky)) {
+          skipped++;
+          continue;
+        }
+        await host("set_session_runtime", {
+          session_id: id,
+          expected_generation: rt.generation,
+          model_group: target.id,
+        });
+        g.switched[id] = {
+          n: item.n,
+          from: String(rt.baseline?.model || "").slice(0, 64),
+          to: target.id,
+          toName: target.name,
+          reason: force ? "MANUAL_ROUTE" : risk.reason,
+          at: now(),
+        };
+        const keys = Object.keys(g.switched);
+        if (keys.length > mineLimit) delete g.switched[keys[0]];
+        log(s, item, "ROUTE_SWITCHED");
+        switched++;
+        dirty = true;
+      } catch {
+        skipped++;
+      }
+    }
+    g.lastCheckedAt = now();
+    dirty = true;
+  } catch (e) {
+    g.problem = lastIssue = err(e);
+    g.lastCheckedAt = now();
+    dirty = true;
+  }
+  return { switched, skipped, dirty };
+}
+async function toggleRouteGuard(s, { enabled, routeId }) {
+  ok(typeof enabled === "boolean" && s.mine, "REFRESH");
+  if (!enabled) {
+    if (s.routeGuard) {
+      s.routeGuard.enabled = false;
+      delete s.routeGuard.problem;
+    }
+    await save(s);
+    return { routeGuard: routeGuardStatus(s) };
+  }
+  ok(
+    typeof routeId === "string" && routeId.length > 0 && routeId.length <= 64,
+    "ROUTE_GONE",
+  );
+  const { routes } = await listCustomRoutes();
+  const target = routes.find((x) => x.id === routeId && x.available);
+  ok(target, "ROUTE_GONE");
+  s.routeGuard = {
+    ...(s.routeGuard || {}),
+    enabled: true,
+    routeId: target.id,
+    routeName: target.name,
+    onlyWhenRisky: true,
+    reserve: s.routeGuard?.reserve ?? routeThreshold,
+    switched: s.routeGuard?.switched || {},
+  };
+  delete s.routeGuard.problem;
+  const out = await syncRouteGuard(s, undefined, false);
+  await save(s);
+  if (out.switched) await badge(s);
+  return { ...out, routeGuard: routeGuardStatus(s) };
+}
 async function syncMine(s, callId, login) {
   const d = await gql(
     "mine:search(type:ISSUE,first:50,query:" +
@@ -3591,6 +3802,11 @@ async function poll() {
   }
   if (stamp !== epoch) return;
   if (mineReady && (await syncHoldFollows(s, stamp))) changed = true;
+  if (stamp !== epoch) return;
+  if (mineReady && s.routeGuard?.enabled) {
+    const rg = await syncRouteGuard(s, stamp, false);
+    if (rg.switched) changed = true;
+  }
   for (const i of checked) {
     if (
       runnable(i) &&
@@ -4014,6 +4230,7 @@ function snapshot(s) {
     ticks,
     lastTick,
     mine: mineStatus(s),
+    routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),
     watchedCount: items(s).length,
     enabled: active(s).length,
@@ -4182,6 +4399,77 @@ async function handle(m) {
         ),
       );
     return toggleTakeover(s, m);
+  }
+  if (op === "routes")
+    return listCustomRoutes().then(({ routes }) => ({ routes }));
+  if (op === "routeGuard") {
+    if (m.enabled) {
+      const { routes } = await listCustomRoutes();
+      const target = routes.find((x) => x.id === m.routeId && x.available);
+      ok(target, "ROUTE_GONE");
+      const warn = target.subscriptionOnly
+        ? ""
+        : tr(
+            "注意：该路由包含非纯订阅成员，切换后可能按其配置使用其他来源。",
+            "Note: this route includes non-subscription members.",
+          );
+      await confirmAction(
+        m,
+        tr(
+          "当本人开放 PR 的空闲专用任务原模型不可用或余量低于 10% 时，自动切换到智能路由「" +
+            target.name +
+            "」。不会覆盖已挂智能路由的任务，不改权限档，也不改路由定义。" +
+            warn,
+          'When an idle dedicated task for your open PR uses an unavailable model or <= 10% quota, switch it to smart route "' +
+            target.name +
+            '". Never overwrites existing smart routes, permissions, or route definitions. ' +
+            warn,
+        ),
+      );
+    }
+    return toggleRouteGuard(s, m);
+  }
+  if (op === "applyRoute") {
+    ok(s.mine, "REFRESH");
+    const routeId = m.routeId || s.routeGuard?.routeId;
+    ok(
+      typeof routeId === "string" && routeId.length > 0 && routeId.length <= 64,
+      "ROUTE_GONE",
+    );
+    const { routes } = await listCustomRoutes();
+    const target = routes.find((x) => x.id === routeId && x.available);
+    ok(target, "ROUTE_GONE");
+    const warn = target.subscriptionOnly
+      ? ""
+      : tr(
+          "注意：该路由包含非纯订阅成员。",
+          "Note: this route includes non-subscription members.",
+        );
+    await confirmAction(
+      m,
+      tr(
+        "立即把本人开放 PR 中空闲、专用且尚未托管智能路由的任务切到「" +
+          target.name +
+          "」。不会覆盖已有智能路由，也不改权限档。" +
+          warn,
+        'Bind idle, dedicated, un-routed tasks for your open PRs to smart route "' +
+          target.name +
+          '" now. Existing smart routes and permissions stay unchanged. ' +
+          warn,
+      ),
+    );
+    s.routeGuard = {
+      ...(s.routeGuard || {}),
+      routeId: target.id,
+      routeName: target.name,
+      onlyWhenRisky: true,
+      reserve: s.routeGuard?.reserve ?? routeThreshold,
+      switched: s.routeGuard?.switched || {},
+    };
+    const out = await syncRouteGuard(s, undefined, true);
+    await save(s);
+    if (out.switched) await badge(s);
+    return { ...out, routeGuard: routeGuardStatus(s) };
   }
   if (op === "restoreFollows") {
     await confirmAction(
@@ -4718,8 +5006,9 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.7.0",
+    version: "1.8.0",
     mine: mineStatus(s),
+    routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),
     coverage: s.prefs.coverage || 0,
     lastScope: s.trunk?.lastScope,
@@ -4827,6 +5116,8 @@ bc.onmessage = ({ data: m }) => {
         "mine",
         "takeover",
         "restoreFollows",
+        "routeGuard",
+        "applyRoute",
       ].includes(m.op)
     )
       epoch++;

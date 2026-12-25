@@ -6,6 +6,8 @@ An independent community plugin. Open the dashboard to see your open PRs or foll
 
 In Mine, choose Enable auto-follow and confirm once. Radar checks current and future open makecindy/cindy PRs by the signed-in account every two minutes. Initial setup records a baseline. A discussion hold stops Radar dispatch.
 
+You can also opt into Smart route guard (off by default, uses local `control` permission). Pick one local Cindy custom smart route; when an idle dedicated task for an open PR uses an unavailable model or has <= 10% quota remaining, Radar binds it to your chosen smart route (or apply it manually with one tap). Existing smart routes, permissions, and route definitions are never modified, and no task delete/fork/rewind calls exist.
+
 You can also opt into Auto-pause GitHub follow-up on hold (off by default, uses local `scheduler` permission). When an owned `makecindy/cindy` PR gets `awaiting-discussion`, Radar pauses its exact matching local GitHub follow-up schedule so comments or bots stop waking it. Once the hold label is verified removed and the PR is still open, Radar resumes that exact schedule back to GitHub without sending a duplicate wake. Only schedules paused by Radar are ever resumed; nothing is deleted, global settings are untouched, and other or manually paused schedules are ignored. Closed or merged PRs stay paused. Turning takeover off leaves a one-tap restore control.
 
 For PRs without a managed GitHub schedule, once the hold lifts and the PR is verified open, the unique dedicated idle task linked to it can resume under your approved AI settings. Only material updates to commits, human reviews, threads, blocked checks and conflicts trigger further wakes. Release is not approval.
@@ -76,6 +78,6 @@ Choose a local native subscription decision model in AI setup. Enable mainline a
 
 Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard. Separate manual allocations require confirmation and can incur charges.
 
-### Plugin feedback · v1.7.0
+### Plugin feedback · v1.8.0
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.

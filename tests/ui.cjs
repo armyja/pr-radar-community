@@ -173,6 +173,32 @@ async function check() {
                 },
                 schedule_pause: { paused: true },
                 schedule_resume: { resumed: true },
+                list_available_models: {
+                  choices: [
+                    {
+                      kind: "custom",
+                      name: "Cindy PR · 订阅余量优先",
+                      select: { device: "local", model_group: "route-pr" },
+                      strategy: "headroom",
+                      auto_switch: true,
+                      available: true,
+                      models: ["Gemini Neon", "GPT-6.3-Astra"],
+                      members: [{ member: "m1" }],
+                    },
+                  ],
+                  members: { m1: { billing: "subscription" } },
+                },
+                get_session_runtime: {
+                  session_id: "demo",
+                  phase: "completed",
+                  active: false,
+                  generation: 1,
+                  pending: null,
+                  fallback_enabled: false,
+                  route_source: { kind: "local", managed_by: null },
+                  baseline: { harness: "codex", provider_id: "openai", model: "gpt-6.3-astra" },
+                },
+                set_session_runtime: { status: "next_send", generation: 2 },
                 list_tasks: {
                   totalMatching: 0,
                   hasMore: false,
@@ -435,6 +461,26 @@ async function check() {
           ? "等待讨论时自动暂停 GitHub 跟进"
           : "Auto-pause GitHub follow-up on hold",
       );
+      await page
+        .getByText(
+          zh ? "选择或刷新智能路由" : "Pick or refresh smart route",
+          { exact: true },
+        )
+        .click();
+      await expect(zh ? "开启自动切换" : "Enable auto-switch");
+      const routeOpt = await page
+        .locator('.routeGuardBox select option')
+        .first()
+        .textContent();
+      assert.ok(routeOpt.includes("Cindy PR · 订阅余量优先"));
+      await page
+        .getByText(zh ? "开启自动切换" : "Enable auto-switch", { exact: true })
+        .click();
+      await expect(zh ? "关闭路由托管" : "Stop route guard");
+      await page
+        .getByText(zh ? "关闭路由托管" : "Stop route guard", { exact: true })
+        .click();
+      await expect(zh ? "智能路由托管（可选）" : "Smart route guard (optional)");
       await fit();
       await mineToggle.click();
       await expect(zh ? "开启自动跟进" : "Enable auto-follow");

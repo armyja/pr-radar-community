@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -52,7 +52,7 @@
   "agent": {
     "tasks": true,
     "observe": true,
-    "hostTools": ["usage", "github", "history", "handoff", "scheduler"]
+    "hostTools": ["usage", "github", "history", "handoff", "scheduler", "control"]
   },
   "subscribe": {
     "hooks": ["will-model-request"]
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "新增本机调度器权限（scheduler），仅用于默认关闭的可选功能「等待讨论时暂停 GitHub 跟进」：检测到本人 makecindy/cindy PR 挂上 awaiting-discussion 时暂停对应的本机 PR 跟进调度，核实移标且仍开放后自动恢复交回 GitHub 插件；不删除调度、不改全局设置、不碰其他定时任务或手动已暂停的调度，关闭时可一键恢复。",
+  "releaseNotes": "新增 control 宿主权限，仅用于默认关闭的「智能路由托管」：只读查询本机自定义智能路由与 PR 任务运行态，仅在用户确认后通过 set_session_runtime 把空闲、专用、尚未托管路由的 PR 任务切到用户指定的智能路由（绝不删除、分叉、回退任务，也不修改权限档或路由本身）。同时优化「主干找 Bug」「巡检直接唤醒」「我的 PR 标签托管」文案。",
   "mcpApps": {
     "host": {
       "settings": [

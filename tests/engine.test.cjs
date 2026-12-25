@@ -156,7 +156,22 @@ function rig() {
         scope: r.scheduleScope || "local",
         data: r.schedules || [],
       },
+      list_available_models: r.catalog || { choices: [], members: {}, sources: {}, pools: {} },
+      get_session_runtime: r.runtime || {
+        session_id: args.session_id,
+        phase: "completed",
+        active: false,
+        generation: 3,
+        pending: null,
+        fallback_enabled: false,
+        route_source: { kind: "local", managed_by: null },
+        baseline: { harness: "codex", provider_id: "openai", model: "gpt-6.3-astra" },
+      },
     };
+    if (name === "set_session_runtime") {
+      r.runtimeSets = (r.runtimeSets || []).concat([args]);
+      table.set_session_runtime = { ok: true, status: "next_send", generation: args.expected_generation + 1 };
+    }
     if (name === "schedule_pause") {
       if (r.pauseFail) throw Error("DENIED");
       const row = (r.schedules || []).find((x) => x.id === args.id);
@@ -566,10 +581,11 @@ test("manifest and package boundary", () => {
     "history",
     "handoff",
     "scheduler",
+    "control",
   ]);
   assert.doesNotMatch(
     src,
-    /mutation\s*\{|create_session|schedule_create|schedule_delete|schedule_update|exec_command|set_session_runtime/,
+    /mutation\s*\{|create_session|delete_session|fork_session|rewind_session|permission_mode|bypassPermissions|manage_custom_routes|set_session_tool_catalog|control_session|steer_session|stop_session_turn|schedule_create|schedule_delete|schedule_update|exec_command/,
   );
 });
 
@@ -2790,4 +2806,108 @@ test("takeover respects manual Radar pause and truncated label snapshots", async
     (await r.run("status")).mine.takeoverProblem,
     "SCHEDULE_LIST",
   );
+});
+function sampleCatalog(remaining = 0, billing = "subscription", available = true) {
+  return {
+    choices: [
+      {
+        kind: "custom",
+        name: "Cindy PR · 订阅余量优先",
+        select: { device: "local", model_group: "route-pr" },
+        strategy: "headroom",
+        auto_switch: true,
+        available,
+        models: ["Gemini Neon", "GPT-6.3-Astra"],
+        members: [{ member: "m-codex" }, { member: "m-acp" }],
+      },
+      {
+        kind: "custom",
+        name: "Remote route",
+        select: { device: "other-mac", model_group: "route-remote" },
+        available: true,
+        members: [],
+      },
+    ],
+    sources: {
+      "s-codex": { provider_device_id: "local", provider_id: "openai" },
+      "s-acp": { provider_device_id: "local", provider_id: "acp-plugin:_root__cindy-antigravity-acp:agy" },
+    },
+    members: {
+      "m-codex": { source: "s-codex", agent_kind: "codex", model: "gpt-6.3-astra", available: true, billing, pools: ["p-codex"] },
+      "m-acp": { source: "s-acp", agent_kind: "acp", model: "gemini-4-neon", available: true, billing: "subscription", pools: [] },
+    },
+    pools: {
+      "p-codex": { unit: "percent", remaining },
+    },
+  };
+}
+test("routeGuard lists local custom routes, switches risky idle dedicated task, skips healthy or already-managed tasks", async () => {
+  const r = rig();
+  r.catalog = sampleCatalog(0);
+  await myPR(r);
+  const { routes } = await r.run("routes");
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0].id, "route-pr");
+  assert.equal(routes[0].subscriptionOnly, true);
+  // Healthy model (80%): auto routeGuard must NOT switch it.
+  r.catalog = sampleCatalog(80);
+  await r.run("routeGuard", { enabled: true, routeId: "route-pr" });
+  assert.equal(r.runtimeSets, undefined);
+  // Depleted model (0%): next poll switches idle dedicated task to route-pr.
+  r.catalog = sampleCatalog(0);
+  await r.poll();
+  assert.deepEqual(JSON.parse(JSON.stringify(r.runtimeSets)), [
+    { session_id: "original", expected_generation: 3, model_group: "route-pr" },
+  ]);
+  assert.equal((await r.run("status")).routeGuard.switchedCount, 1);
+  assert.equal(r.kv.radar.events[0].kind, "ROUTE_SWITCHED");
+  // Already managed by a smart route: never overwrite.
+  r.runtimeSets = [];
+  r.runtime = {
+    session_id: "original",
+    phase: "completed",
+    active: false,
+    generation: 4,
+    pending: null,
+    fallback_enabled: true,
+    route_source: { kind: "local", managed_by: { id: "other-route" } },
+    baseline: { harness: "codex", provider_id: "openai", model: "gpt-6.3-astra" },
+  };
+  await r.poll();
+  assert.deepEqual(r.runtimeSets, []);
+  await r.run("applyRoute", { routeId: "route-pr" });
+  assert.deepEqual(r.runtimeSets, []);
+});
+test("routeGuard skips busy tasks, detects mixed billing, and applyRoute binds un-routed healthy task on explicit request", async () => {
+  const r = rig();
+  r.catalog = sampleCatalog(75, "metered_possible");
+  await myPR(r);
+  assert.equal((await r.run("routes")).routes[0].subscriptionOnly, false);
+  // Busy task is skipped even on applyRoute.
+  r.runtime = {
+    session_id: "original",
+    phase: "running",
+    active: true,
+    generation: 5,
+    pending: null,
+    fallback_enabled: false,
+    route_source: { kind: "local", managed_by: null },
+    baseline: { harness: "codex", provider_id: "openai", model: "gpt-6.3-astra" },
+  };
+  const outBusy = await r.run("applyRoute", { routeId: "route-pr" });
+  assert.equal(outBusy.switched, 0);
+  assert.equal(r.runtimeSets, undefined);
+  // Idle healthy un-routed task is bound on explicit applyRoute.
+  r.runtime.phase = "completed";
+  r.runtime.active = false;
+  const outIdle = await r.run("applyRoute", { routeId: "route-pr" });
+  assert.equal(outIdle.switched, 1);
+  assert.equal(r.runtimeSets[0].model_group, "route-pr");
+  // Unavailable target route stops safely with ROUTE_GONE.
+  r.catalog = sampleCatalog(0, "subscription", false);
+  r.runtimeSets = [];
+  await r.run("routeGuard", { enabled: true, routeId: "route-pr" }).catch((e) =>
+    assert.match(e.message, /ROUTE_GONE/),
+  );
+  assert.deepEqual(r.runtimeSets, []);
 });

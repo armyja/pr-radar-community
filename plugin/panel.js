@@ -73,6 +73,21 @@ const names = {
     "标签已移除，已恢复 GitHub 跟进",
     "Hold removed. GitHub follow-up resumed.",
   ],
+  ROUTE_SWITCHED: [
+    "已切换到智能路由托管",
+    "Switched task to smart route",
+  ],
+  ROUTE_GONE: [
+    "所选智能路由已失效或不可用，请重新选择",
+    "Selected smart route is missing or unavailable. Pick another.",
+  ],
+  ROUTES_READ: [
+    "无法读取智能路由，请检查 control 权限",
+    "Could not read smart routes. Check control permission.",
+  ],
+  MODEL_LOW: ["原模型余量不足", "Low model quota"],
+  MODEL_UNAVAILABLE: ["原模型不可用", "Model unavailable"],
+  MANUAL_ROUTE: ["已手动切到智能路由", "Bound to smart route"],
   SCHEDULE_LIST: [
     "无法读取本机调度列表，请检查调度权限",
     "Could not read local schedules. Check scheduler permission.",
@@ -321,6 +336,7 @@ function request(op, data = {}) {
       "brief",
       "status",
       "related",
+      "routes",
     ].includes(op)
       ? setInterval(send, 1500)
       : null;
@@ -389,6 +405,13 @@ async function update(op, data = {}) {
     restoreFollows: t(
       "已恢复本插件暂停的 GitHub 跟进",
       "Paused GitHub follow-ups restored",
+    ),
+    routeGuard: data.enabled
+      ? t("已开启智能路由托管", "Smart route guard enabled")
+      : t("已关闭智能路由托管", "Smart route guard disabled"),
+    applyRoute: t(
+      "已检查并切换符合条件的 PR 任务",
+      "Checked and bound eligible PR tasks",
     ),
     rulesOnly: t("规则筛查已开启 · 0 token", "Rule checks enabled · 0 tokens"),
     acpAnalysis: t("ACP 主干分析已开启", "ACP mainline analysis enabled"),
@@ -1177,10 +1200,15 @@ function taskSummary(root, d) {
   const box = el(root, "section", null, "overview");
   if (tab === 3) box.id = "activeState";
   for (const [title, state, on] of [
-    [t("找问题", "Find bugs"), mode, active || p.rulesOnly],
+    [t("主干找 Bug（可选）", "Find bugs (optional)"), mode, active || p.rulesOnly],
     [
-      t("PR 任务续接", "PR wakes"),
-      wake ? t("仅限已绑定任务", "Linked tasks only") : t("关闭", "Off"),
+      t("巡检直接唤醒", "Direct wake"),
+      wake
+        ? t("仅无 GitHub 跟进时", "When no GitHub follow-up")
+        : t(
+            "关闭（交给 GitHub / 智能路由）",
+            "Off (use GitHub / Smart Route)",
+          ),
       wake,
     ],
   ]) {
@@ -1807,6 +1835,93 @@ async function refresh() {
           ")",
         () => update("restoreFollows"),
       );
+    if (m) {
+      const rg = el(view, "section", null, "line routeGuardBox");
+      const g = d.routeGuard || {};
+      el(
+        rg,
+        "b",
+        g.enabled
+          ? t("智能路由托管已开启", "Smart route guard on")
+          : t("智能路由托管（可选）", "Smart route guard (optional)"),
+      );
+      el(
+        rg,
+        "p",
+        g.enabled && g.routeName
+          ? t("目标路由：", "Target route: ") +
+              g.routeName +
+              t(" · 已切换 ", " · Switched ") +
+              (g.switchedCount || 0) +
+              t(" 个任务", " task(s)")
+          : t(
+              "监测开放 PR 的空闲专用任务；原模型不可用或余量 ≤ 10% 时，自动切到你指定的 Cindy 智能路由，不覆盖已有智能路由。",
+              "Watch idle dedicated PR tasks and switch them to your chosen smart route when the pinned model is unavailable or <= 10%. Never overwrites existing smart routes.",
+            ),
+        g.enabled ? "good" : "",
+      );
+      if (g.problem) el(rg, "p", label(g.problem), "warn");
+      const routeArea = el(rg, "div");
+      const loadRoutes = async () => {
+        routeArea.replaceChildren();
+        let list = [];
+        try {
+          list = (await request("routes")).routes || [];
+        } catch (e) {
+          el(routeArea, "p", label(e.message), "warn");
+          return;
+        }
+        if (!list.length) {
+          el(
+            routeArea,
+            "p",
+            t(
+              "本机暂无可用自定义智能路由，可先在 Cindy 设置 → 智能路由中创建。",
+              "No local custom smart routes found. Create one in Cindy Settings → Smart Routes.",
+            ),
+          );
+          return;
+        }
+        const picker = select(
+          routeArea,
+          list.map(
+            (r) =>
+              r.name +
+              " · " +
+              r.strategy +
+              (r.subscriptionOnly ? "" : t(" · 含非纯订阅", " · mixed billing")),
+          ),
+        );
+        picker.setAttribute(
+          "aria-label",
+          t("选择智能路由", "Select smart route"),
+        );
+        const cur = list.findIndex((r) => r.id === g.routeId);
+        if (cur >= 0) picker.selectedIndex = cur;
+        const picked = () => list[picker.selectedIndex]?.id;
+        btn(
+          routeArea,
+          g.enabled
+            ? t("切换目标路由并保持开启", "Update target route")
+            : t("开启自动切换", "Enable auto-switch"),
+          () => update("routeGuard", { enabled: true, routeId: picked() }),
+        );
+        btn(
+          routeArea,
+          t("立即切到所选路由", "Apply route now"),
+          () => update("applyRoute", { routeId: picked() }),
+        );
+      };
+      if (g.enabled)
+        btn(rg, t("关闭路由托管", "Stop route guard"), () =>
+          update("routeGuard", { enabled: false }),
+        );
+      btn(
+        rg,
+        t("选择或刷新智能路由", "Pick or refresh smart route"),
+        () => loadRoutes(),
+      );
+    }
   }
   if (!d.rows.length)
     el(
@@ -1862,7 +1977,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.7.0");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.8.0");
   el(
     help,
     "p",
