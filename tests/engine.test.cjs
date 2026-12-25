@@ -2957,4 +2957,36 @@ test("silent GitHub hand-back waits 10 min, cancels if GitHub responds, or fallb
   b.clock += 15 * 60000;
   await b.poll();
   assert.equal(b.sent.length, 1);
+
+  // Case C: following flag lingered during hand-back so baseline must still capture activity.
+  const c = rig();
+  c.schedules = [schedRow()];
+  c.following = true;
+  await myPR(c);
+  c.pr = fixture(2, false);
+  await c.poll();
+  assert.ok(c.item().ghWatch.activity);
+  // Activity happens at T+1 min, checked at T+10 min -> MUST recognize as responded (no double wake).
+  c.clock += 60000;
+  c.activity = c.clock;
+  c.clock += 9 * 60000;
+  await c.poll();
+  assert.equal(c.sent.length, 0);
+  assert.equal((await c.run("status")).mine.ghWatching, 0);
+  assert.equal(c.kv.radar.events[0].kind, "GH_RESPONDED");
+
+  // Case D: even if w.activity is missing (null), newer activity after hand-back timestamp w.at cancels fallback.
+  const d = rig();
+  d.schedules = [schedRow()];
+  await myPR(d);
+  d.pr = fixture(2, false);
+  await d.poll();
+  d.kv.radar.items[7].ghWatch.activity = null;
+  d.clock += 60000;
+  d.activity = d.clock;
+  d.clock += 9 * 60000;
+  await d.poll();
+  assert.equal(d.sent.length, 0);
+  assert.equal((await d.run("status")).mine.ghWatching, 0);
+  assert.equal(d.kv.radar.events[0].kind, "GH_RESPONDED");
 });

@@ -1976,7 +1976,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.0");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.1");
   el(
     help,
     "p",

@@ -622,7 +622,7 @@ async function syncHoldFollows(s, stamp) {
         try {
           const live = await originalTasks(item.n);
           if (live.length === 1) {
-            const t = await inboxTask(live[0]);
+            const t = await inboxTask(live[0], true);
             if (t?.lastActivityAt && Number.isFinite(Date.parse(t.lastActivityAt))) {
               prevActivity = t.lastActivityAt;
               prevTaskId = live[0].id;
@@ -803,12 +803,12 @@ async function checkSilentHandbacks(s, stamp) {
       }
       const target = await inboxTask(live[0], true);
       if (!target) continue;
+      const sinceAt = w.activity ? Date.parse(w.activity) : w.at;
       const reacted =
         target.section === "working" ||
         target.waiting ||
-        (w.activity &&
-          Number.isFinite(Date.parse(target.lastActivityAt)) &&
-          Date.parse(target.lastActivityAt) > Date.parse(w.activity));
+        (Number.isFinite(Date.parse(target.lastActivityAt)) &&
+          Date.parse(target.lastActivityAt) > sinceAt);
       if (reacted) {
         delete item.ghWatch;
         log(s, item, "GH_RESPONDED");
@@ -5106,7 +5106,7 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.9.0",
+    version: "1.9.1",
     mine: mineStatus(s),
     routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),
