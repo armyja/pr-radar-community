@@ -2,24 +2,41 @@
 
 面向 makecindy/cindy 贡献者的独立社区插件。显示名为 Cindy PR 巡检，市场技术标识与命令为 `pr-radar-community`。源文件在 `plugin/`，不需要构建。仅该子目录参加 Forge 打包。测试、验证记录、依赖和仓库信息留在包外。
 
-## v1.9.0 本机升级
+## 用户反馈与建议 · Feedback
+
+[查找已有反馈](https://github.com/armyja/pr-radar-community/issues?q=is%3Aissue) · [报告问题](https://github.com/armyja/pr-radar-community/issues/new?template=01-bug-report.yml) · [提出建议](https://github.com/armyja/pr-radar-community/issues/new?template=02-feature-request.yml)
+
+如果已经有人提出相同问题，可以在原帖补充复现步骤或点 👍。提交后可在原帖查看回复。
+
+**这里的内容公开可见。** 请隐去账号、私人仓库、任务内容和本机路径。请勿粘贴密钥、令牌、完整日志或未打码的截图。反馈只需填写与问题相关的信息。
+
+> **English**: [Search existing issues](https://github.com/armyja/pr-radar-community/issues?q=is%3Aissue) · [Report a bug](https://github.com/armyja/pr-radar-community/issues/new?template=01-bug-report.yml) · [Suggest a feature](https://github.com/armyja/pr-radar-community/issues/new?template=02-feature-request.yml). Issues are public—remove personal details, private repository names, task content, local paths, tokens, raw logs and unredacted screenshots.
+
+## v1.9.7 更新
+
+- **统一设置与卡片精简**：隐藏自动观察的「我的 PR」卡片上重复的「核对跟进」按钮与旧版手动管理区；移除「我的 PR」页冗余设置入口。
+- **移动端体验与冷启动**：静态首屏标题与状态改为「Cindy PR 巡检 / 正在打开…」，`/app-context` 超时改用兼容旧版 WebView 的 `AbortController` + `setTimeout`，并标准化 4/8px 布局间距。
+- **智能路由兜底（`control` 权限）**：仅在原模型不可用或额度耗尽时自动切到用户指定的本机智能路由；当插件沙箱缺少会话上下文导致 `list_available_models` 失败时，自动回退 `cindy_scheduler.schedule_list_models`。
+- **修复与稳定性**：修复 `board()` 空 viewer 覆盖导致的误报 `ACCOUNT` 错误；修复移标交还 GitHub 时的活动基线采集与空值判定。
+
+## v1.9.0 升级
 
 ### 统一设置页 + 撤标后 GitHub 未响应兜底
 
 - **全部开关统一收进「设置」页**，只保留 3 个直观模块：「1. 主干找 Bug（可选）」「2. 我的 PR 自动跟进」「3. 智能路由兜底（可选）」。额度与 AI 分析模型收进底部「高级」折叠区。
-- **「我的 PR」页回归清爽列表**，顶部仅留一行状态条和「去设置 ›」。
+- **「我的 PR」页回归清爽列表**。
 - **彻底移除**「可选 · 续接已绑定的 PR 任务」「同时允许已绑定的同模型 PR 任务续接」「巡检直接唤醒」等易混淆文案和多余选项。
 - **统一「我的 PR 自动跟进」逻辑**：开启后自动暂停挂上 `awaiting-discussion` 的本机 GitHub 跟进；撤标且仍开放时先恢复本机 GitHub 跟进交还 GitHub 插件；若等待 **10 分钟后 GitHub 仍无新活动**（或该 PR 本就没有 GitHub 跟进调度）且已配置可用额度，自动兜底唤醒原任务 **1 次**（每条移标事件最多 1 次，GitHub 已响应则绝不双投）。
 
-## v1.8.0 本机升级
+## v1.8.0 升级
 
 ### 智能路由托管与文案整理
 
-- 在「我的 PR」开启自动观察后，新增默认关闭的「智能路由托管（可选）」：动态读取本机已有的 Cindy 自定义智能路由（如 `Cindy PR · 订阅余量优先`），监测本人开放 PR 的空闲专用任务。原模型不可用或余量 ≤ 10% 时，通过 `set_session_runtime` 自动切到你指定的智能路由（也可手动点「立即切到所选路由」）。
+- 在「我的 PR」开启自动观察后，新增默认关闭的「智能路由托管（可选）」：动态读取本机已有的 Cindy 自定义智能路由，监测本人开放 PR 的空闲专用任务。原模型不可用或额度耗尽时，通过 `set_session_runtime` 自动切到你指定的智能路由（也可手动点「立即切到所选路由」）。
 - 不会覆盖已经挂有智能路由的任务，不修改权限档、任务历史或路由定义；新增 `control` 权限仅用于读取路由与任务运行态、以及绑定 `model_group`（禁用删除、分叉、回退及改路由）。
-- 将易混淆的界面文案整理直白：「主干找 Bug（可选）」「巡检直接唤醒（仅无 GitHub 跟进时）」「我的 PR 自动跟进」。
+- 将易混淆的界面文案整理直白：「主干找 Bug（可选）」「我的 PR 自动跟进」。
 
-## v1.7.0 本机升级
+## v1.7.0 升级
 
 ### 等待讨论自动暂停 / 撤标自动恢复 GitHub 跟进
 
@@ -29,7 +46,7 @@
 - 核实 `awaiting-discussion` 被移除且 PR 仍开放时，自动调用 `schedule_resume` **仅恢复由本插件暂停的调度**交回 GitHub 插件继续跟进，并跳过重复唤醒。PR 已关闭或合并时不会恢复，直接清理记录。
 - 暂停期间受影响 PR 不会因上游或机器人评论反复唤醒。存在最多约 2 分钟轮询窗口；仅作用本机调度，不跨电脑操作。关闭接管后仍可点「恢复已暂停的 GitHub 跟进」一键恢复。
 
-## v1.6.0 本机升级
+## v1.6.0 升级
 
 ### 不用逐条关注
 
@@ -39,7 +56,7 @@
 
 自动观察使用原有计时器，按 GitHub viewer ID 隔离。入口为面板和逐次确认的 `auto_follow_mine({enabled,login})`，状态见 `radar_health.mine`。发现使用 `syncMine`，移标后由 `matchOriginal` 核对任务，并复用 `sessionGate` 和 `spend`。自动观察不修改独立的主干设置。
 
-## v1.5.0 本机升级
+## v1.5.0 升级
 
 ### 核对一条 PR 为什么没续接
 
@@ -105,10 +122,6 @@
 ### 插件反馈 · v1.9.7
 
 请先[查阅已有反馈](https://github.com/armyja/pr-radar-community/issues)，再到独立社区仓库[报告问题 / 功能建议](https://github.com/armyja/pr-radar-community/issues/new/choose)。Issue 公开可见，请删除账号、任务内容、路径和凭据后手动提交。插件不会自动上报。
-
-### Plugin feedback · v1.9.7
-
-[Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.
 
 ## 开始
 
