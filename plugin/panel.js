@@ -1536,7 +1536,11 @@ function settingsSwitches(root, d) {
             r.name +
             " · " +
             r.strategy +
-            (r.subscriptionOnly ? "" : t(" · 含非纯订阅", " · mixed billing")),
+            (r.subscriptionOnly === true
+              ? ""
+              : r.subscriptionOnly === false
+                ? t(" · 含非纯订阅", " · mixed billing")
+                : t(" · 请核对计费", " · check billing")),
         ),
       );
       picker.setAttribute("aria-label", t("选择智能路由", "Select smart route"));
@@ -1961,7 +1965,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.3");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.4");
   el(
     help,
     "p",

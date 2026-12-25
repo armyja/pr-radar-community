@@ -78,6 +78,6 @@
 
 原任务仅限一条 PR 的空闲专用任务。请不要与 GitHub 插件或其他自动跟进并用。检测到已有跟进、任务活动或关联变化会阻止唤醒。可在面板解除关联。单次手动划拨需另行确认，可能付费。
 
-### 插件反馈 · v1.9.3
+### 插件反馈 · v1.9.4
 
 请先[查阅已有反馈](https://github.com/armyja/pr-radar-community/issues)，再到独立社区仓库[报告问题 / 功能建议](https://github.com/armyja/pr-radar-community/issues/new/choose)。Issue 公开可见，请删除账号、任务内容、路径和凭据后手动提交。插件不会自动上报。

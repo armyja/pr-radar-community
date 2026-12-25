@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "统一 UI 间距与按钮布局规范（4/8px 栅格）：修复设置页与高级配置区中相邻按钮垂直紧贴、宽度不齐的问题；统一卡片内边距、栅格间距和全宽主次按钮节奏；同时移除「我的 PR」页顶部多余的「去设置 ›」状态条，所有开关统一保留在「设置」页。",
+  "releaseNotes": "修复插件内读取智能路由失败（提示检查 control 权限）的问题：无会话上下文的插件调用 list_available_models 失败时，自动回退到已授权的 cindy_scheduler.schedule_list_models 读取本机 customRoutes，并在确认提示中如实提示核对成员计费来源。",
   "mcpApps": {
     "host": {
       "settings": [

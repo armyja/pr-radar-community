@@ -157,6 +157,7 @@ function rig() {
         data: r.schedules || [],
       },
       list_available_models: r.catalog || { choices: [], members: {}, sources: {}, pools: {} },
+      schedule_list_models: r.schedModels || { data: { customRoutes: [] } },
       get_session_runtime: r.runtime || {
         session_id: args.session_id,
         phase: "completed",
@@ -168,6 +169,7 @@ function rig() {
         baseline: { harness: "codex", provider_id: "openai", model: "gpt-6.3-astra" },
       },
     };
+    if (name === "list_available_models" && r.modelsFail) throw Error(r.modelsFail);
     if (name === "set_session_runtime") {
       r.runtimeSets = (r.runtimeSets || []).concat([args]);
       table.set_session_runtime = { ok: true, status: "next_send", generation: args.expected_generation + 1 };
@@ -2915,6 +2917,30 @@ test("routeGuard skips busy tasks, detects mixed billing, and applyRoute binds u
     assert.match(e.message, /ROUTE_GONE/),
   );
   assert.deepEqual(r.runtimeSets, []);
+});
+test("routeGuard falls back to schedule_list_models when plugin has no session context for list_available_models", async () => {
+  const r = rig();
+  r.modelsFail = "NO_SESSION_CONTEXT";
+  r.schedModels = {
+    data: {
+      customRoutes: [
+        {
+          id: "bf689537-route",
+          name: "Cindy PR · 订阅余量优先",
+          strategy: "headroom",
+          available: true,
+          models: ["Gemini Neon", "GPT-6.3-Astra"],
+        },
+      ],
+    },
+  };
+  await myPR(r);
+  const { routes } = await r.run("routes");
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0].id, "bf689537-route");
+  assert.equal(routes[0].subscriptionOnly, null);
+  await r.run("applyRoute", { routeId: "bf689537-route" });
+  assert.equal(r.runtimeSets[0].model_group, "bf689537-route");
 });
 test("silent GitHub hand-back waits 10 min, cancels if GitHub responds, or fallback-wakes once if silent", async () => {
   // Case A: GitHub responds before fallback -> cancels ghWatch, zero duplicate wake.

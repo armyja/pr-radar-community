@@ -867,15 +867,9 @@ function routeGuardStatus(s) {
     problem: g.problem || null,
   };
 }
-async function listCustomRoutes() {
-  let r;
-  try {
-    r = await host("list_available_models", { overview: true });
-  } catch {
-    throw Error("ROUTES_READ");
-  }
-  const choices = Array.isArray(r.choices) ? r.choices : [];
-  const members = r.members && typeof r.members === "object" ? r.members : {};
+function parseCustomRoutesFromCatalog(r) {
+  const choices = Array.isArray(r?.choices) ? r.choices : [];
+  const members = r?.members && typeof r.members === "object" ? r.members : {};
   const routes = [];
   for (const c of choices) {
     if (
@@ -900,7 +894,44 @@ async function listCustomRoutes() {
       subscriptionOnly,
     });
   }
-  return { routes, catalog: r };
+  return routes;
+}
+function parseCustomRoutesFromScheduler(r) {
+  const list = Array.isArray(r?.data?.customRoutes) ? r.data.customRoutes : [];
+  const routes = [];
+  for (const c of list) {
+    if (typeof c?.id !== "string" || !c.id || c.id.length > 64) continue;
+    routes.push({
+      id: c.id,
+      name: String(c.name || c.id).slice(0, 64),
+      strategy: typeof c.strategy === "string" ? c.strategy : "expiring",
+      autoSwitch: null,
+      available: c.available !== false,
+      models: Array.isArray(c.models) ? c.models.slice(0, 6) : [],
+      subscriptionOnly: null,
+    });
+  }
+  return routes;
+}
+async function listCustomRoutes() {
+  try {
+    const r = await host("list_available_models", { overview: true });
+    return { routes: parseCustomRoutesFromCatalog(r), catalog: r };
+  } catch (e1) {
+    try {
+      const r = await bounded(
+        cindy.host.call("cindy_scheduler", "schedule_list_models", {}),
+        12000,
+      );
+      ok(!r.isError && r.content?.[0]?.text, "ROUTES_READ");
+      const data = JSON.parse(r.content[0].text);
+      ok(data && data.ok !== false && data.data, "ROUTES_READ");
+      return { routes: parseCustomRoutesFromScheduler(data), catalog: null };
+    } catch {
+      const code = err(e1);
+      throw Error(code === "UNAVAILABLE" ? "ROUTES_READ" : code);
+    }
+  }
 }
 async function riskOfTask(id, rt, catalog, threshold = routeThreshold) {
   if (rt.fallback_enabled || rt.route_source?.managed_by)
@@ -4508,12 +4539,18 @@ async function handle(m) {
       const { routes } = await listCustomRoutes();
       const target = routes.find((x) => x.id === m.routeId && x.available);
       ok(target, "ROUTE_GONE");
-      const warn = target.subscriptionOnly
-        ? ""
-        : tr(
-            "注意：该路由包含非纯订阅成员，切换后可能按其配置使用其他来源。",
-            "Note: this route includes non-subscription members.",
-          );
+      const warn =
+        target.subscriptionOnly === true
+          ? ""
+          : target.subscriptionOnly === false
+            ? tr(
+                "注意：该路由包含非纯订阅成员，切换后可能按其配置使用其他来源。",
+                "Note: this route includes non-subscription members.",
+              )
+            : tr(
+                "请在 Cindy 设置中核对所选路由的成员计费来源。",
+                "Verify member billing for this route in Cindy Settings.",
+              );
       await confirmAction(
         m,
         tr(
@@ -4540,12 +4577,18 @@ async function handle(m) {
     const { routes } = await listCustomRoutes();
     const target = routes.find((x) => x.id === routeId && x.available);
     ok(target, "ROUTE_GONE");
-    const warn = target.subscriptionOnly
-      ? ""
-      : tr(
-          "注意：该路由包含非纯订阅成员。",
-          "Note: this route includes non-subscription members.",
-        );
+    const warn =
+      target.subscriptionOnly === true
+        ? ""
+        : target.subscriptionOnly === false
+          ? tr(
+              "注意：该路由包含非纯订阅成员。",
+              "Note: this route includes non-subscription members.",
+            )
+          : tr(
+              "请在 Cindy 设置中核对所选路由的成员计费来源。",
+              "Verify member billing for this route in Cindy Settings.",
+            );
     await confirmAction(
       m,
       tr(
@@ -5107,7 +5150,7 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.9.3",
+    version: "1.9.4",
     mine: mineStatus(s),
     routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),
