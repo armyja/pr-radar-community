@@ -853,7 +853,7 @@ function mineStatus(s) {
     wakesAllowed: canWake(s),
   };
 }
-const routeThreshold = 10;
+const routeThreshold = 0;
 function routeGuardStatus(s) {
   const g = s.routeGuard || {};
   return {
@@ -861,7 +861,7 @@ function routeGuardStatus(s) {
     routeId: g.routeId || null,
     routeName: g.routeName || null,
     onlyWhenRisky: g.onlyWhenRisky !== false,
-    reserve: Number.isInteger(g.reserve) ? g.reserve : routeThreshold,
+    reserve: routeThreshold,
     switchedCount: Object.keys(g.switched || {}).length,
     lastCheckedAt: g.lastCheckedAt || null,
     problem: g.problem || null,
@@ -1002,7 +1002,7 @@ async function syncRouteGuard(s, stamp, force = false) {
     g.routeName = target.name;
     delete g.problem;
     g.switched ||= {};
-    const threshold = Number.isInteger(g.reserve) ? g.reserve : routeThreshold;
+    const threshold = routeThreshold;
     const candidates = active(s).filter(
       (i) => i.fromMine && !i.manual && !i.unknown,
     );
@@ -1086,7 +1086,7 @@ async function toggleRouteGuard(s, { enabled, routeId }) {
     routeId: target.id,
     routeName: target.name,
     onlyWhenRisky: true,
-    reserve: s.routeGuard?.reserve ?? routeThreshold,
+    reserve: routeThreshold,
     switched: s.routeGuard?.switched || {},
   };
   delete s.routeGuard.problem;
@@ -4554,11 +4554,11 @@ async function handle(m) {
       await confirmAction(
         m,
         tr(
-          "当本人开放 PR 的空闲专用任务原模型不可用或余量低于 10% 时，自动切换到智能路由「" +
+          "当本人开放 PR 的空闲专用任务原模型不可用或额度耗尽时，自动切换到智能路由「" +
             target.name +
             "」。不会覆盖已挂智能路由的任务，不改权限档，也不改路由定义。" +
             warn,
-          'When an idle dedicated task for your open PR uses an unavailable model or <= 10% quota, switch it to smart route "' +
+          'When an idle dedicated task for your open PR uses an unavailable or exhausted model, switch it to smart route "' +
             target.name +
             '". Never overwrites existing smart routes, permissions, or route definitions. ' +
             warn,
@@ -4607,7 +4607,7 @@ async function handle(m) {
       routeId: target.id,
       routeName: target.name,
       onlyWhenRisky: true,
-      reserve: s.routeGuard?.reserve ?? routeThreshold,
+      reserve: routeThreshold,
       switched: s.routeGuard?.switched || {},
     };
     const out = await syncRouteGuard(s, undefined, true);
@@ -5150,7 +5150,7 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.9.4",
+    version: "1.9.5",
     mine: mineStatus(s),
     routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),

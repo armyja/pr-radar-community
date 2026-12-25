@@ -8,7 +8,7 @@ Open Settings to manage everything in one place:
 
 1. **Find bugs on mainline (optional)**: checks recent makecindy/cindy mainline changes for regressions. Separate from your PRs.
 2. **My PR auto-follow**: watches current and future open PRs. Pauses matching local GitHub follow-ups on `awaiting-discussion`, resumes them on release, and falls back to waking the unique dedicated task once if GitHub stays silent for 10 minutes (or has no schedule) with valid quota configured under Advanced. Never deletes schedules, changes global settings, or touches other or manually paused schedules.
-3. **Smart route guard (optional, uses `control` permission)**: when an idle dedicated task for an open PR uses an unavailable model or has <= 10% quota remaining, binds it to your chosen local Cindy custom smart route (or apply it manually with one tap). Existing smart routes, permissions, and route definitions are never modified.
+3. **Smart route guard (optional, uses `control` permission)**: when an idle dedicated task for an open PR uses an unavailable or exhausted model, binds it to your chosen local Cindy custom smart route (or apply it manually with one tap). Existing smart routes, permissions, and route definitions are never modified.
 
 Mine shows a clean PR list with a compact status link. Quota and AI model controls stay tucked under Settings → Advanced and default to off.
 
@@ -78,6 +78,6 @@ Choose a local native subscription decision model in AI setup. Enable mainline a
 
 Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard. Separate manual allocations require confirmation and can incur charges.
 
-### Plugin feedback · v1.9.4
+### Plugin feedback · v1.9.5
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.

@@ -2856,8 +2856,8 @@ test("routeGuard lists local custom routes, switches risky idle dedicated task, 
   assert.equal(routes.length, 1);
   assert.equal(routes[0].id, "route-pr");
   assert.equal(routes[0].subscriptionOnly, true);
-  // Healthy model (80%): auto routeGuard must NOT switch it.
-  r.catalog = sampleCatalog(80);
+  // Still usable model (5% left): auto routeGuard must NOT switch before it is truly unavailable/exhausted.
+  r.catalog = sampleCatalog(5);
   await r.run("routeGuard", { enabled: true, routeId: "route-pr" });
   assert.equal(r.runtimeSets, undefined);
   // Depleted model (0%): next poll switches idle dedicated task to route-pr.

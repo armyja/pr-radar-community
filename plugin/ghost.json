@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.9.4",
+  "version": "1.9.5",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "修复插件内读取智能路由失败（提示检查 control 权限）的问题：无会话上下文的插件调用 list_available_models 失败时，自动回退到已授权的 cindy_scheduler.schedule_list_models 读取本机 customRoutes，并在确认提示中如实提示核对成员计费来源。",
+  "releaseNotes": "调整「智能路由兜底」触发条件：去掉 ≤ 10% 余量阈值，改为仅在原模型真正不可用或额度耗尽（remaining <= 0 / exhausted / quota_exceeded）时才自动切换到所选智能路由。",
   "mcpApps": {
     "host": {
       "settings": [

@@ -86,7 +86,7 @@ const names = {
     "无法读取智能路由，请检查 control 权限",
     "Could not read smart routes. Check control permission.",
   ],
-  MODEL_LOW: ["原模型余量不足", "Low model quota"],
+  MODEL_LOW: ["原模型额度已耗尽", "Model quota exhausted"],
   MODEL_UNAVAILABLE: ["原模型不可用", "Model unavailable"],
   MANUAL_ROUTE: ["已手动切到智能路由", "Bound to smart route"],
   SCHEDULE_LIST: [
@@ -1495,8 +1495,8 @@ function settingsSwitches(root, d) {
           (g.switchedCount || 0) +
           t(" 个任务", " task(s)")
       : t(
-          "当开放 PR 的空闲专用任务原模型不可用或余量 ≤ 10% 时，自动切到你指定的 Cindy 智能路由，不覆盖已有智能路由。",
-          "Switch idle dedicated PR tasks to your chosen smart route when the pinned model is unavailable or <= 10%. Never overwrites existing smart routes.",
+          "当开放 PR 的空闲专用任务原模型不可用时，自动切到你指定的 Cindy 智能路由，不覆盖已有智能路由。",
+          "Switch idle dedicated PR tasks to your chosen smart route when the pinned model is unavailable or exhausted. Never overwrites existing smart routes.",
         ),
     g.enabled ? "good" : "",
   );
@@ -1965,7 +1965,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.4");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.5");
   el(
     help,
     "p",
