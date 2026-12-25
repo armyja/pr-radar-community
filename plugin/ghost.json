@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.9.6",
+  "version": "1.9.7",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "精简「我的 PR」卡片并优化冷启动：自动观察的 PR 卡片不再默认展开旧版「移除等待讨论标签后 / 改为仅提醒 / 移标匹配原任务」大块设置，仅保留状态标签、核对跟进与暂停；同时为 /app-context 增加 2 秒超时并立刻渲染标题与标签栏，消除冷启动时的英文 PR Radar … 空白画面。",
+  "releaseNotes": "优化移动端加载占位并移除重复按钮：静态首屏标题与状态改为「Cindy PR 巡检 / 正在打开…」，并使用兼容旧版 WebView 的超时方式；在自动观察的「我的 PR」卡片上隐藏与上方状态徽章重复的「核对跟进」按钮（保留在手动关注与逐次确认模式中）。",
   "mcpApps": {
     "host": {
       "settings": [

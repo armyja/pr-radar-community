@@ -835,7 +835,7 @@ function row(r) {
     ),
   );
   const actions = bar(a);
-  routeControl(a, actions, n);
+  if (!i?.fromMine) routeControl(a, actions, n);
   if (!i) {
     if (!closed)
       btn(actions, t("＋ 关注", "＋ Follow"), async () => {
@@ -1991,7 +1991,15 @@ async function init() {
   paintShell();
   say(t("正在读取 PR…", "Loading PRs…"));
   try {
-    const r = await fetch("/app-context", { signal: AbortSignal.timeout(2000) });
+    const ctrl =
+      typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 2000) : null;
+    let r;
+    try {
+      r = await fetch("/app-context", ctrl ? { signal: ctrl.signal } : {});
+    } finally {
+      clearTimeout(timer);
+    }
     const c = (await r.json()).context;
     cn = (c.uiLocale ?? c.locale) === "zh-CN";
     try {
@@ -2001,7 +2009,7 @@ async function init() {
   } catch {}
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.6");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.7");
   el(
     help,
     "p",
