@@ -10,7 +10,7 @@ Open Settings to manage everything in one place:
 2. **My PR auto-follow**: watches current and future open PRs. Pauses matching local GitHub follow-ups on `awaiting-discussion`, resumes them on release, and falls back to waking the unique dedicated task once if GitHub stays silent for 10 minutes (or has no schedule) with valid quota configured under Advanced. Never deletes schedules, changes global settings, or touches other or manually paused schedules.
 3. **Smart route guard (optional, uses `control` permission)**: when an idle dedicated task for an open PR uses an unavailable or exhausted model, binds it to your chosen local Cindy custom smart route (or apply it manually with one tap). Existing smart routes, permissions, and route definitions are never modified.
 
-Mine shows a clean PR list with a compact status link. Quota and AI model controls stay tucked under Settings → Advanced and default to off.
+Mine shows a clean PR list. Quota and AI model controls stay tucked under Settings → Advanced and default to off.
 
 Missing links and competing watchers produce notifications only. Radar never creates a follow-up task or changes GitHub schedules. Busy tasks and transient quota failures can wait up to 24 hours. Up to 48 watches in total, including 24 manual. Individual choices, pauses and removals take precedence. Turning this off clears automatic work and keeps manual watches. Independent of mainline screening. Off by default.
 
