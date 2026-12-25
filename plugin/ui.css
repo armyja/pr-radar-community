@@ -14,6 +14,11 @@ body {
   --accent: light-dark(#00694c, #7cdebb);
   --warn: light-dark(#98450c, #ffbd78);
   --tint: color-mix(in srgb, var(--accent) 9%, transparent);
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
   overflow-wrap: anywhere;
 }
 main {
@@ -49,7 +54,7 @@ h1 {
 }
 h2 {
   font-size: 16px;
-  margin: 18px 0 8px;
+  margin: var(--sp-5) 0 var(--sp-2);
 }
 h3 {
   font-size: 15px;
@@ -81,9 +86,22 @@ textarea {
   background: transparent;
   color: inherit;
   border-radius: 10px;
-  padding: 8px 12px;
+  padding: var(--sp-2) 14px;
   max-width: 100%;
   min-height: 42px;
+}
+button + button,
+input + button,
+select + button,
+label + button,
+p + button,
+button + p {
+  margin-top: var(--sp-2);
+}
+.bar button + button,
+#tabs button + button,
+.routeResult .bar button + button {
+  margin-top: 0;
 }
 input,
 textarea,
@@ -126,8 +144,8 @@ button:disabled {
   min-height: 44px;
 }
 #tabs {
-  margin: 14px 0 8px;
-  gap: 4px;
+  margin: var(--sp-3) 0;
+  gap: var(--sp-1);
 }
 #tabs button {
   flex: 1;
@@ -141,13 +159,13 @@ button:disabled {
 .counts {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 10px 0;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0;
 }
 .counts > div {
   border: 1px solid var(--line);
   border-radius: 14px;
-  padding: 12px;
+  padding: var(--sp-3) var(--sp-4);
   background: var(--tint);
 }
 .counts strong {
@@ -164,8 +182,8 @@ article,
   background: var(--surface, light-dark(white, #1f2521));
   border: 1px solid var(--line);
   border-radius: 16px;
-  padding: 14px;
-  margin: 10px 0;
+  padding: var(--sp-4);
+  margin: var(--sp-3) 0;
 }
 article .link {
   display: block;
@@ -209,8 +227,51 @@ summary {
   color: var(--accent);
 }
 .line {
-  padding: 10px 0;
+  padding: var(--sp-3) 0;
   border-top: 1px solid var(--line);
+}
+section.line {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-2);
+  padding: var(--sp-4) 0;
+}
+section.line p,
+section.line label {
+  margin: 0;
+}
+section.line > button,
+section.line > div > button,
+#configuration button,
+details > button {
+  width: 100%;
+}
+#configuration,
+#configuration > div,
+.routeGuardBox > div,
+details > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+#configuration {
+  gap: var(--sp-3);
+}
+#configuration p,
+#configuration label {
+  margin: 0;
+}
+#configuration input,
+#configuration select {
+  margin: var(--sp-1) 0 0;
+}
+section.line > * + *,
+.routeGuardBox > div > * + *,
+#configuration > * + *,
+#configuration > div > * + *,
+details > div > * + * {
+  margin-top: 0;
 }
 .bar > input {
   flex: 1;
@@ -347,7 +408,7 @@ button:disabled {
 .controls button {
   display: block;
   width: 100%;
-  margin: 6px 0;
+  margin: var(--sp-2) 0 0;
   color: var(--accent);
 }
 .controls .line {
@@ -388,7 +449,7 @@ button:disabled {
 .range button,
 .enabledCard > button {
   width: 100%;
-  margin-top: 9px;
+  margin-top: var(--sp-2);
 }
 .enabledCard {
   border-color: var(--accent);

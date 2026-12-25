@@ -1907,22 +1907,6 @@ async function refresh() {
       ),
       "warn",
     );
-  if (tab === 0 && !d.mismatch) {
-    const strip = el(view, "div", null, "line mineStrip");
-    const m = d.mine;
-    el(
-      strip,
-      "span",
-      m
-        ? t("自动跟进中 · 待讨论 ", "Auto-follow on · Hold ") +
-            m.held +
-            t(" · 已暂停 GitHub ", " · GH paused ") +
-            (m.pausedFollows || 0)
-        : t("自动跟进未开启", "Auto-follow off"),
-      m ? "good" : "",
-    );
-    btn(strip, t("去设置 ›", "Settings ›"), () => jumpTab(2));
-  }
   if (!d.rows.length)
     el(
       view,
@@ -1977,7 +1961,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.2");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.3");
   el(
     help,
     "p",
