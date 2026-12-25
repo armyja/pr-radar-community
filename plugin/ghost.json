@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "修复移标交还 GitHub 跟进时的一处边界漏洞：记录恢复前任务活动时间时允许读取已有关联状态（避免 prevActivity 为空），并在 prevActivity 缺失时回退比较恢复时间戳 w.at，确保恢复后 1～10 分钟内已发生的新活动不会在复查时漏判或误兜底唤醒。",
+  "releaseNotes": "修复开启「我的 PR 自动跟进」时误报「GitHub 账号已变化」的 bug：此前 board 返回对象合并顺序错误（snapshot 的空 lastViewer 覆盖了实际 viewer 登录名），导致从「我的 PR」或「设置」首次开启时传出空 login。现已修正合并顺序并在 board() 统一更新 lastViewer。",
   "mcpApps": {
     "host": {
       "settings": [

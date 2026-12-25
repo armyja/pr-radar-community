@@ -437,6 +437,8 @@ async function check() {
       );
       assert.ok(!data.radar);
       await expect(zh ? "自动跟进未开启" : "Auto-follow off");
+      // Regression: viewer must NOT be clobbered by empty snapshot.viewer on initial Tab 0 load.
+      await expect("@sample · " + (zh ? "社区工具" : "Community tool") + " · " + (zh ? "已关注 0" : "Watching 0"));
       await fit();
       await page.getByText(zh ? "下一页" : "Next", { exact: true }).click();
       await expect("2 / 2");

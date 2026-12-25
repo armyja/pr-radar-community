@@ -1262,6 +1262,7 @@ async function board(
     });
   }
   const mismatch = !!s.owner && s.owner !== d.viewer.id;
+  if (d.viewer?.login) lastViewer = d.viewer.login;
   // Titles stay in the local panel. Tool calls only report the number of visible linked tasks.
   if (!mismatch) await navigationRows(rows, summaryOnly);
   return {
@@ -4385,8 +4386,8 @@ async function handle(m) {
       for (const p of data.rows) p.track = publicItem(s.items[p.n]);
     }
     return {
-      ...data,
       ...snapshot(s),
+      ...data,
       ...(data.mismatch ? { events: [] } : {}),
       rows: data.rows.map(({ summary, facts, ...r }) => r),
     };
@@ -5106,7 +5107,7 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.9.1",
+    version: "1.9.2",
     mine: mineStatus(s),
     routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),
