@@ -113,7 +113,9 @@ async function check() {
                   billingMode:
                     args.agentKind === "acp" ? "quota" : "subscription",
                   quota: {
-                    updatedAt: Date.now(),
+                    updatedAt: window.fixtureStale
+                      ? Date.now() - 901000
+                      : Date.now(),
                     status: window.fixtureStale ? "stale" : "available",
                     windows:
                       args.agentKind === "codex"
@@ -762,7 +764,7 @@ async function check() {
       assert.equal(await startAcp.count(), 0);
       assert.ok(
         (await page.locator("#activeState").innerText()).includes(
-          zh ? "过期" : "stale",
+          zh ? "超过 15 分钟" : "over 15 minutes",
         ),
       );
       await page.locator("#activeState > button").click();

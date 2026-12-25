@@ -1238,11 +1238,22 @@ test("ACP stale snapshots are labelled, unavailable and paid routes never become
   const opts = async () =>
     (await r.run("options")).choices.find((x) => x.source === "antigravity")
       .models[0];
+  // Within 15 min: host "stale" status is still usable when reset is valid and subscription verified.
+  r.acp["model-x"].quota.status = "stale";
   r.clock += 180000;
   let x = await opts();
   assert.equal(x.left, 65.56);
+  assert.equal(x.problem, null);
+  assert.equal(x.quotaStatus, "stale");
+  // At 15 min: blocked as ACP_STALE.
+  r.clock += 720000;
+  x = await opts();
+  assert.equal(x.left, 65.56);
   assert.equal(x.problem, "ACP_STALE");
-  r.clock -= 180000;
+  r.clock -= 900000;
+  r.acp["model-x"].quota.status = "unavailable";
+  assert.equal((await opts()).problem, "ACP_QUOTA");
+  r.acp["model-x"].quota.status = "available";
   r.acp["model-x"].billingMode = "metered";
   assert.equal((await opts()).problem, "ROUTE");
   r.acp["model-x"].billingMode = "subscription";
@@ -1696,7 +1707,7 @@ test("busy rule check retries just the gates before 30 min, then respects scan c
 test("a fresh ACP reading after a stale check is usable on the next scheduled poll", async () => {
   const r = await analysisRig();
   await r.enable();
-  r.clock += 180001;
+  r.clock += 900001;
   await r.poll();
   assert.equal(r.kv.radar.trunk.problem, "ACP_STALE");
   assert.equal(r.kv.radar.trunk.runs.length, 0);
@@ -1704,6 +1715,7 @@ test("a fresh ACP reading after a stale check is usable on the next scheduled po
   assert.equal(r.downloads || 0, 0);
   r.clock += 120001;
   r.acp["model-x"].quota.updatedAt = r.clock;
+  for (const w of r.acp["model-x"].quota.windows) w.resetsAt = r.clock + 3600000;
   await r.poll();
   assert.equal(r.kv.radar.trunk.runs.length, 1);
   assert.equal(r.deliveries.length, 1);
@@ -1931,7 +1943,7 @@ for (const reason of [
     if (reason === "busy") r.working = 1;
     if (reason === "quota")
       r.acp["model-x"].quota.windows[0].remainingPercent = 40;
-    if (reason === "stale") r.clock += 180001;
+    if (reason === "stale") r.clock += 900001;
     if (reason === "held") r.blockModule = true;
     if (reason === "duplicate") r.dupes = [256];
     if (reason === "stop") await r.run("stopTrunk");
@@ -2555,7 +2567,7 @@ test("auto-watch pins candidate while busy, waits for fresh ACP quota and rechec
   assert.equal(r.item().problem, "QUOTA");
   assert.equal(r.item().bind, undefined);
   r.age = 0;
-  r.acp["model-x"].quota.updatedAt = r.clock - 190000;
+  r.acp["model-x"].quota.updatedAt = r.clock - 901000;
   await r.poll();
   assert.equal(r.sent.length, 0);
   r.acp["model-x"].quota.updatedAt = r.clock;
@@ -2626,7 +2638,7 @@ test("ACP plugin engine with no native session window needs fresh session-scoped
     r.noNativeMeter = true;
     r.pr = fixture(2, false);
     const m = r.acp["model-x"];
-    if (problem === "stale") m.quota.updatedAt -= 181000;
+    if (problem === "stale") m.quota.updatedAt -= 901000;
     if (problem === "missing") delete m.quota;
     if (problem === "paid") m.billingMode = "metered";
     if (problem === "wrongModel") r.taskModel = "model-y";

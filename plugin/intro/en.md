@@ -50,7 +50,7 @@ In Find bugs, enable 0-token rule checks to read public changes, find possible d
 
 In AI setup, choose Antigravity and a specific model to inspect its subscription windows. Default routes, smart groups, remote providers and same-name APIs are excluded. Stale or incomplete readings block analysis. Saving preferences never starts it.
 
-Refresh reads the latest snapshot available to Cindy. If stale, view usage in an existing Antigravity task and refresh here. Each window must have a reading less than three minutes old, a remaining percentage above the reserve and a valid reset time. When busy or waiting for fresh readings, enabled checks retry on the next poll without using a scan slot.
+Refresh reads the latest snapshot available to Cindy. Because the host refreshes Antigravity ACP cache roughly every 5–10 minutes while marking it stale after 3 minutes, verified subscription cache readings up to 15 minutes old (above reserve with valid reset times) are accepted; readings over 15 minutes old or unavailable are blocked. When busy or waiting for fresh readings, enabled checks retry on the next poll without using a scan slot.
 
 For recent changes, only after you choose Enable ACP mainline analysis and confirm, a new lead with sufficient quota and an idle host can create or reuse one visible Cindy PR Radar · Mainline task per selected model. Each delivery costs one unit. Full-turn token use cannot be capped. The task has an isolated working directory and ordinary ask permissions. It is instructed to classify public snippets without using tools. Uncertain receipts block more analysis without resending. Pause under Find bugs. Stop an accepted run in the task itself. Matching PR wakes require separate opt-in and previous binding.
 
@@ -64,7 +64,7 @@ Busy periods, cooldown and low quota keep the latest pending work for up to a da
 
 ### Quota source
 
-AI setup lists Codex, Claude Code and Antigravity. An ACP route or Gemini API alone cannot verify Antigravity quota. Each source has its own reserve. The rolling 24-hour limit is shared. Unified settings only save preferences. Confirm the local account and model in AI setup after changing source. Wakes require the same verified subscription as the task. A decision model is optional for wakes. No automatic spend for readings three minutes old or older, unclear billing, a route mismatch or busy tasks.
+AI setup lists Codex, Claude Code and Antigravity. An ACP route or Gemini API alone cannot verify Antigravity quota. Each source has its own reserve. The rolling 24-hour limit is shared. Unified settings only save preferences. Confirm the local account and model in AI setup after changing source. Wakes require the same verified subscription as the task. A decision model is optional for wakes. No automatic spend for cache readings over 15 minutes old on Antigravity (3 minutes on Codex/Claude), unclear billing, a route mismatch or busy tasks.
 
 ### Limits and evidence
 
@@ -78,6 +78,6 @@ Choose a local native subscription decision model in AI setup. Enable mainline a
 
 Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard. Separate manual allocations require confirmation and can incur charges.
 
-### Plugin feedback · v1.9.7
+### Plugin feedback · v1.9.8
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.

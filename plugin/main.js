@@ -1651,6 +1651,7 @@ async function acpCatalog() {
     (a, b) => Number(b.visible) - Number(a.visible),
   );
 }
+const ACP_CACHE_TTL_MS = 15 * 60000;
 function projectedQuota(q) {
   const rows = Array.isArray(q?.windows) ? q.windows : [];
   const windows = rows.map((w) => {
@@ -1678,13 +1679,12 @@ function projectedQuota(q) {
   let problem = null;
   if (!windows.length || windows.some((w) => w.left == null))
     problem = "ACP_QUOTA";
+  else if (!["available", "stale"].includes(q.status)) problem = "ACP_QUOTA";
   else if (
-    q.status === "stale" ||
-    !fresh(q.updatedAt, 180000) ||
-    windows.some((w) => !fresh(w.at, 180000))
+    !fresh(q.updatedAt, ACP_CACHE_TTL_MS) ||
+    windows.some((w) => !fresh(w.at, ACP_CACHE_TTL_MS))
   )
     problem = "ACP_STALE";
-  else if (q.status !== "available") problem = "ACP_QUOTA";
   else if (windows.some((w) => !w.reset || w.reset <= now() + 30000))
     problem = "ACP_RESET";
   const left =
@@ -5150,7 +5150,7 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.9.7",
+    version: "1.9.8",
     mine: mineStatus(s),
     routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),

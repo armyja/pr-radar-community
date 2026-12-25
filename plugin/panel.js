@@ -155,8 +155,8 @@ const names = {
     "No verified ACP subscription and quota. Gemini API excluded.",
   ],
   ACP_STALE: [
-    "上次读数已过期。可打开已有的反重力任务查看用量，再回来刷新。读数有效前不会消耗额度。",
-    "Last reading is stale. View usage in an existing Antigravity task, then refresh here. Spending blocked until verified.",
+    "宿主缓存已超过 15 分钟未更新，暂不消耗额度。等宿主自动刷新后再试。",
+    "Host quota cache is over 15 minutes old. Spending paused until the host refreshes.",
   ],
   ACP_RESET: [
     "重置时间缺失或已到期，暂不自动使用。",
@@ -1632,8 +1632,8 @@ function budgetPanel(d) {
     box,
     "p",
     t(
-      "预留给日常使用。任一窗口剩余不高于预留，或读数超过 3 分钟，AI 就会暂停。每次分析或续接计 1 份，至少间隔 15 分钟，整轮 token 无法封顶。",
-      "One unit per analysis or wake, at least 15 minutes apart. No full-turn token cap. Every window must be fresher than three minutes and above reserve.",
+      "预留给日常使用。任一窗口剩余不高于预留，或反重力缓存超过 15 分钟（Codex/Claude 超过 3 分钟），AI 就会暂停。每次分析或续接计 1 份，至少间隔 15 分钟，整轮 token 无法封顶。",
+      "One unit per analysis or wake, at least 15 minutes apart. No full-turn token cap. Windows must stay above reserve and fresh (15 min cache for Antigravity, 3 min for Codex/Claude).",
     ),
   );
   const sources = {
