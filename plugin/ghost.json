@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.9.8",
+  "version": "1.9.9",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "调整反重力 ACP 额度缓存窗口：Cindy 宿主后台按 5–10 分钟刷新缓存、但会在 3 分钟后标为 stale。现在在已确认本机订阅且重置时间未到期、余量高于预留的前提下，15 分钟内的宿主缓存可直接读取使用；超过 15 分钟或状态不可用时仍会拦截。同时优化过期提示文案，不再要求手动打开任务查看用量。",
+  "releaseNotes": "新增主干 ACP 分析任务权限开关（默认仍为「询问」，需手动确认开启）：支持在「主干找 Bug → 巡检范围」中切为「完全访问」（bypassPermissions），执行命令时自动放行，免人工逐次确认。同时兼容复用你已手动切为完全访问的现有 Review / Replay / Mainline 任务，切回「询问」后不会再向完全访问任务投递。开启前会明确提示公开代码与非系统沙箱风险。",
   "mcpApps": {
     "host": {
       "settings": [

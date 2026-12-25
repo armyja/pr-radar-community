@@ -3492,6 +3492,14 @@ async function dispatchAnalysis(s, stamp, item, context) {
   const api = taskApi(),
     model = s.prefs.acpModel;
   await checkAnalysis(s, stamp);
+  const desiredPerm =
+    s.prefs.analysisPermission === "bypassPermissions"
+      ? "bypassPermissions"
+      : "ask";
+  if (desiredPerm === "bypassPermissions") {
+    const caps = await bounded(api.capabilities?.()).catch(() => null);
+    ok(caps?.createPermissionMode === true, "PERM_UNSUPPORTED");
+  }
   const slot = item.deep
     ? item.behavior
       ? "testTask"
@@ -3499,8 +3507,20 @@ async function dispatchAnalysis(s, stamp, item, context) {
     : "acpTask";
   const createKey =
     (item.deep ? "radar-" + slot + "-" : "radar-acp-") +
-    hash(agy + "|" + model);
+    hash(agy + "|" + model) +
+    (desiredPerm === "bypassPermissions" ? "-full" : "");
   let previous = s[slot]?.model === model ? s[slot] : null;
+  let existingTask = null;
+  if (previous) {
+    const probe = await bounded(api.get({ taskId: previous.id })).catch(
+      () => null,
+    );
+    if (probe?.taskId === previous.id && probe.permissionMode === desiredPerm) {
+      existingTask = probe;
+    } else if (probe?.taskId === previous.id && probe.permissionMode) {
+      previous = null;
+    }
+  }
   if (item.deep)
     ok(
       context &&
@@ -3516,7 +3536,7 @@ async function dispatchAnalysis(s, stamp, item, context) {
             ? "Cindy PR Radar · Replay"
             : "Cindy PR Radar · Review"
           : "Cindy PR Radar · Mainline",
-        permissionMode: "ask",
+        permissionMode: desiredPerm,
         isolatedWorkspace: true,
         route: s.prefs.acpRoute,
       }),
@@ -3530,10 +3550,10 @@ async function dispatchAnalysis(s, stamp, item, context) {
   ok(!items(s).some((i) => i.bind?.id === taskId), "COMPETING");
   await verifyAudit(s, item);
   await checkAnalysis(s, stamp);
-  const task = await bounded(api.get({ taskId }));
+  const task = existingTask || (await bounded(api.get({ taskId })));
   ok(
     task?.taskId === taskId &&
-      task.permissionMode === "ask" &&
+      task.permissionMode === desiredPerm &&
       task.revision != null &&
       exactAcpConfig(task.resolvedConfig, model),
     "ROUTE",
@@ -4664,10 +4684,15 @@ async function handle(m) {
             : "",
           acpMode(s)
             ? extended
-              ? tr(
-                  "将创建或复用独立的 ACP 测试任务，以询问权限编写和运行离线测试。独立目录不构成系统隔离。",
-                  "Use a dedicated ACP task with ask permissions to write and run offline tests. Its directory is not an OS sandbox.",
-                )
+              ? s.prefs.analysisPermission === "bypassPermissions"
+                ? tr(
+                    "将创建或复用独立的 ACP 测试任务，以完全访问权限自动允许命令编写和运行离线测试。独立目录不构成系统隔离。",
+                    "Use a dedicated ACP task with full access to write and run offline tests without prompting. Its directory is not an OS sandbox.",
+                  )
+                : tr(
+                    "将创建或复用独立的 ACP 测试任务，以询问权限编写和运行离线测试。独立目录不构成系统隔离。",
+                    "Use a dedicated ACP task with ask permissions to write and run offline tests. Its directory is not an OS sandbox.",
+                  )
               : tr(
                   "使用独立 ACP 任务做静态复核。",
                   "Use a dedicated ACP task for static review.",
@@ -4694,6 +4719,27 @@ async function handle(m) {
     ok(stamp === epoch, "STALE");
     s.prefs.coverage = level;
     if (s.trunk) s.trunk.nextDeep = !!level;
+    await save(s);
+    return snapshot(s);
+  }
+  if (op === "analysisPermission") {
+    const mode = m.mode;
+    const stamp = epoch;
+    ok(mode === "ask" || mode === "bypassPermissions", "REFRESH");
+    if (mode === "bypassPermissions") {
+      const api = taskApi();
+      const caps = await bounded(api.capabilities?.()).catch(() => null);
+      ok(caps?.createPermissionMode === true, "PERM_UNSUPPORTED");
+      await confirmAction(
+        m,
+        tr(
+          "将主干分析任务（Mainline / Review / Replay）改为「完全访问」？\n\n启用后，执行命令会自动允许，不再需要人工确认。\n风险提醒：分析内容来自公开仓库代码，独立工作目录不构成系统级沙箱隔离；完全访问允许该任务运行命令和访问本机文件。随时可以切回「询问」。",
+          "Switch mainline analysis tasks (Mainline / Review / Replay) to Full Access?\n\nCommands will run automatically without asking for confirmation.\nRisk: inputs come from a public repository and the isolated directory is not an OS sandbox. You can switch back to Ask at any time.",
+        ),
+      );
+      ok(stamp === epoch, "STALE");
+    }
+    s.prefs.analysisPermission = mode;
     await save(s);
     return snapshot(s);
   }
@@ -5150,7 +5196,11 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.9.8",
+    version: "1.9.9",
+    analysisPermission:
+      s.prefs.analysisPermission === "bypassPermissions"
+        ? "bypassPermissions"
+        : "ask",
     mine: mineStatus(s),
     routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),

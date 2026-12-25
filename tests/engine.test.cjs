@@ -587,7 +587,12 @@ test("manifest and package boundary", () => {
   ]);
   assert.doesNotMatch(
     src,
-    /mutation\s*\{|create_session|delete_session|fork_session|rewind_session|permission_mode|bypassPermissions|manage_custom_routes|set_session_tool_catalog|control_session|steer_session|stop_session_turn|schedule_create|schedule_delete|schedule_update|exec_command/,
+    /mutation\s*\{|create_session|delete_session|fork_session|rewind_session|permission_mode|manage_custom_routes|set_session_tool_catalog|control_session|steer_session|stop_session_turn|schedule_create|schedule_delete|schedule_update|exec_command/,
+  );
+  // Existing-session runtime switches must never alter permission mode.
+  assert.doesNotMatch(
+    src,
+    /set_session_runtime[\s\S]{0,200}(bypassPermissions|permission_mode|permissionMode)/,
   );
 });
 
@@ -3027,4 +3032,81 @@ test("silent GitHub hand-back waits 10 min, cancels if GitHub responds, or fallb
   assert.equal(d.sent.length, 0);
   assert.equal((await d.run("status")).mine.ghWatching, 0);
   assert.equal(d.kv.radar.events[0].kind, "GH_RESPONDED");
+});
+
+test("analysisPermission defaults to ask, gates bypassPermissions on capability and confirm, reuses manually upgraded tasks, and never downgrades silently", async () => {
+  const r = await analysisRig();
+  await r.enable();
+  // Without createPermissionMode capability, bypassPermissions is rejected.
+  r.tasks.capabilities = async () => ({ createPermissionMode: false });
+  await assert.rejects(
+    r.run("analysisPermission", { mode: "bypassPermissions" }),
+    /PERM_UNSUPPORTED/,
+  );
+  // With capability, confirmation is required and persists mode.
+  r.tasks.capabilities = async () => ({ createPermissionMode: true });
+  r.cancel = true;
+  await assert.rejects(
+    r.run("analysisPermission", { mode: "bypassPermissions" }),
+    /CANCEL/,
+  );
+  r.cancel = false;
+  const st = await r.run("analysisPermission", { mode: "bypassPermissions" });
+  assert.equal(st.prefs.analysisPermission, "bypassPermissions");
+
+  // Case 1: existing ask task is NOT sent into under bypassPermissions; creates a new -full task.
+  let modes = new Map();
+  let seq = 0;
+  r.tasks.create = async (a) => {
+    const id = "t-" + ++seq;
+    r.created.push(a);
+    r.createdRoute = a.route;
+    modes.set(id, a.permissionMode);
+    return { taskId: id };
+  };
+  r.tasks.get = async ({ taskId }) => ({
+    taskId,
+    permissionMode: modes.get(taskId) || "ask",
+    revision: "v1",
+    resolvedConfig: r.createdRoute,
+  });
+  r.tasks.send = async (a) => {
+    r.deliveries.push(a);
+    return { runId: "run-" + r.deliveries.length, taskId: a.taskId };
+  };
+  r.kv.radar.acpTask = { model: "model-x", id: "legacy-ask", createKey: "old" };
+  modes.set("legacy-ask", "ask");
+  await r.poll();
+  assert.equal(r.created.length, 1);
+  assert.equal(r.created[0].permissionMode, "bypassPermissions");
+  assert.ok(r.created[0].requestKey.endsWith("-full"));
+  assert.equal(r.deliveries[0].taskId, "t-1");
+
+  // Case 2: manually upgraded task matching bypassPermissions is reused directly without creating another.
+  const b = await analysisRig();
+  await b.enable();
+  b.tasks.capabilities = async () => ({ createPermissionMode: true });
+  await b.run("analysisPermission", { mode: "bypassPermissions" });
+  b.kv.radar.acpTask = {
+    model: "model-x",
+    id: "manual-full",
+    createKey: "orig",
+  };
+  b.tasks.get = async ({ taskId }) => ({
+    taskId,
+    permissionMode: "bypassPermissions",
+    revision: "v1",
+    resolvedConfig: { agentKind: "acp", providerId: "acp-plugin:_root__cindy-antigravity-acp:agy", model: "model-x", effort: "high", fastMode: false },
+  });
+  b.tasks.send = async (a) => {
+    b.deliveries.push(a);
+    return { runId: "run-full", taskId: a.taskId };
+  };
+  await b.poll();
+  assert.equal(b.created.length, 0);
+  assert.equal(b.deliveries[0].taskId, "manual-full");
+
+  // Case 3: switching back to ask creates an ask task instead of sending into a bypassPermissions task.
+  await b.run("analysisPermission", { mode: "ask" });
+  assert.equal((await b.run("status")).prefs.analysisPermission, "ask");
 });

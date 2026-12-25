@@ -162,6 +162,10 @@ const names = {
     "重置时间缺失或已到期，暂不自动使用。",
     "Reset time missing or expired. Automatic use blocked.",
   ],
+  PERM_UNSUPPORTED: [
+    "当前 Cindy 版本不支持自定义任务权限，保持「询问」。",
+    "This Cindy host does not support custom task permissions. Staying on Ask.",
+  ],
   REVIEW: ["当前提交人审变化", "Review on current head"],
   CONFLICT: ["出现冲突", "Conflict detected"],
   CI: ["CI 失败或受阻", "CI failed or blocked"],
@@ -1109,14 +1113,20 @@ function coveragePanel(root, d) {
       level >= i ? "good" : "muted",
     );
   }
+  const fullAccess = d.prefs.analysisPermission === "bypassPermissions";
   el(
     box,
     "p",
     d.prefs.acpAnalysis
-      ? t(
-          "行为模式可用独立 ACP 任务编写、运行离线测试，可能需要确认。沿用当前额度上限。",
-          "Behavior mode can use a separate ACP task to write and run offline tests. It may ask for permission. Existing limits apply.",
-        )
+      ? fullAccess
+        ? t(
+            "任务权限：完全访问（命令自动放行，无需人工确认）。公开仓库代码存在风险，独立目录不构成系统隔离。",
+            "Task permission: Full Access (commands auto-approved). Public code carries risk; directory is not an OS sandbox.",
+          )
+        : t(
+            "任务权限：询问（默认安全）。行为模式可用独立 ACP 任务编写、运行离线测试，可能需要确认。",
+            "Task permission: Ask (default). Behavior mode can use a separate ACP task to write and run offline tests and may ask for confirmation.",
+          )
       : t(
           "只运行内置对照，不执行下载的代码。原生决策只能分级。",
           "Built-in comparisons only. Downloaded code is never executed. Native decisions only rank leads.",
@@ -1140,6 +1150,17 @@ function coveragePanel(root, d) {
   if (level > 0)
     btn(box, t("切回仅增量", "Recent changes only"), () =>
       update("coverage", { level: 0, configRev: d.configRev }),
+    );
+  if (d.prefs.acpAnalysis)
+    btn(
+      box,
+      fullAccess
+        ? t("改回询问权限", "Switch back to Ask")
+        : t("改为完全访问（免确认）", "Switch to Full Access"),
+      () =>
+        update("analysisPermission", {
+          mode: fullAccess ? "ask" : "bypassPermissions",
+        }),
     );
 }
 function activeBudget(d) {
