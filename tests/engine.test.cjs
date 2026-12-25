@@ -152,7 +152,25 @@ function rig() {
         billingMode: r.billing || "subscription",
         providerId: r.inspected || "sub",
       },
+      schedule_list: {
+        scope: r.scheduleScope || "local",
+        data: r.schedules || [],
+      },
     };
+    if (name === "schedule_pause") {
+      if (r.pauseFail) throw Error("DENIED");
+      const row = (r.schedules || []).find((x) => x.id === args.id);
+      if (row) row.status = "paused";
+      r.pausedCalls = (r.pausedCalls || []).concat([args.id]);
+      table.schedule_pause = { paused: true, id: args.id };
+    }
+    if (name === "schedule_resume") {
+      if (r.resumeFail) throw Error("DENIED");
+      const row = (r.schedules || []).find((x) => x.id === args.id);
+      if (row) row.status = "active";
+      r.resumedCalls = (r.resumedCalls || []).concat([args.id]);
+      table.schedule_resume = { resumed: true, id: args.id };
+    }
     if (name === "inspect" && args.agentKind === "acp" && r.acp) {
       r.acpReads = (r.acpReads || []).concat([args.modelId]);
       if (args.sessionId) r.inspectedSession = args.sessionId;
@@ -547,10 +565,11 @@ test("manifest and package boundary", () => {
     "github",
     "history",
     "handoff",
+    "scheduler",
   ]);
   assert.doesNotMatch(
     src,
-    /mutation\s*\{|create_session|schedule_create|exec_command|set_session_runtime/,
+    /mutation\s*\{|create_session|schedule_create|schedule_delete|schedule_update|exec_command|set_session_runtime/,
   );
 });
 
@@ -2659,4 +2678,116 @@ test("auto-watch handles a long-lived hold beyond timeline and real new PR disco
   await myPR(b);
   await b.poll();
   assert.equal(b.sent.length, 0);
+});
+function schedRow(overrides = {}) {
+  return {
+    id: "gh-pr-7",
+    name: "PR #7",
+    status: "active",
+    kind: "cron",
+    executionMode: "agent",
+    prTrigger: { url: "https://github.com/makecindy/cindy/pull/7", change: "any" },
+    ...overrides,
+  };
+}
+test("takeover pauses matching active GitHub PR schedule on hold, resumes on release with zero double wake, and handles re-hold", async () => {
+  const r = rig();
+  r.schedules = [
+    schedRow(),
+    schedRow({ id: "manual-paused", status: "paused" }),
+    schedRow({ id: "other-pr", prTrigger: { url: "https://github.com/makecindy/cindy/pull/8" } }),
+    schedRow({ id: "other-repo", prTrigger: { url: "https://github.com/someone/other/pull/7" } }),
+    schedRow({ id: "script-job", executionMode: "script" }),
+    { id: "ordinary", status: "active", kind: "cron", executionMode: "agent" },
+  ];
+  await myPR(r);
+  assert.equal((await r.run("status")).mine.takeover, false);
+  await r.run("takeover", { enabled: true });
+  assert.deepEqual(r.pausedCalls, ["gh-pr-7"]);
+  assert.equal(r.schedules[0].status, "paused");
+  assert.equal(r.schedules[1].status, "paused");
+  assert.equal(r.schedules[2].status, "active");
+  assert.equal(r.schedules[3].status, "active");
+  assert.equal(r.schedules[4].status, "active");
+  assert.equal(r.schedules[5].status, "active");
+  assert.equal((await r.run("status")).mine.pausedFollows, 1);
+  assert.equal(r.sent.length, 0);
+  // Release hold: resumes ONLY gh-pr-7, hands back without Radar double-waking.
+  r.boot();
+  r.pr = fixture(2, false);
+  await r.poll();
+  assert.deepEqual(r.resumedCalls, ["gh-pr-7"]);
+  assert.equal(r.schedules[0].status, "active");
+  assert.equal(r.schedules[1].status, "paused");
+  assert.equal(r.sent.length, 0);
+  assert.equal((await r.run("status")).mine.pausedFollows, 0);
+  assert.equal(r.kv.radar.events[0].kind, "HANDED_BACK");
+  // Re-hold pauses it again.
+  r.boot();
+  r.pr = fixture(3, true);
+  await r.poll();
+  assert.deepEqual(r.pausedCalls, ["gh-pr-7", "gh-pr-7"]);
+  assert.equal(r.schedules[0].status, "paused");
+  assert.equal((await r.run("status")).mine.pausedFollows, 1);
+});
+test("takeover never resumes closed/merged PRs, never duplicates wake on resume failure, and supports restore", async () => {
+  const r = rig();
+  r.schedules = [schedRow()];
+  await myPR(r);
+  await r.run("takeover", { enabled: true });
+  assert.equal(r.schedules[0].status, "paused");
+  // Resume failure keeps tracking record and blocks duplicate Radar wake.
+  r.resumeFail = true;
+  r.pr = fixture(2, false);
+  await r.poll();
+  assert.equal(r.sent.length, 0);
+  assert.equal((await r.run("status")).mine.pausedFollows, 1);
+  assert.ok((await r.run("status")).mine.takeoverProblem);
+  // Turning takeover off preserves paused count for explicit restore.
+  r.resumeFail = false;
+  await r.run("takeover", { enabled: false });
+  assert.equal((await r.run("status")).pausedFollowCount, 1);
+  assert.equal(r.schedules[0].status, "paused");
+  // Explicit restore resumes paused schedule and clears count.
+  const res = await r.run("restoreFollows");
+  assert.equal(res.restored, 1);
+  assert.equal(r.schedules[0].status, "active");
+  assert.equal((await r.run("status")).pausedFollowCount, 0);
+  // Re-enable, hold, pause, then merge: must NOT resume merged PR.
+  r.pr = fixture(3, true);
+  await r.run("takeover", { enabled: true });
+  assert.equal(r.schedules[0].status, "paused");
+  r.resumedCalls = [];
+  r.mineRows = [];
+  r.pr = fixture(4, false, { state: "MERGED" });
+  await r.poll();
+  assert.deepEqual(r.resumedCalls, []);
+  assert.equal(r.schedules[0].status, "paused");
+  assert.equal((await r.run("status")).pausedFollowCount, 0);
+});
+test("takeover respects manual Radar pause and truncated label snapshots", async () => {
+  const r = rig();
+  r.schedules = [schedRow()];
+  await myPR(r);
+  await r.run("pause", { n: 7 });
+  await r.run("takeover", { enabled: true });
+  assert.equal(r.pausedCalls, undefined);
+  assert.equal(r.schedules[0].status, "active");
+  // Unpause, let takeover pause it, then feed truncated labels: must NOT resume.
+  await r.run("resume", { n: 7 });
+  await r.poll();
+  assert.equal(r.schedules[0].status, "paused");
+  r.pr = fixture(2, false, { labels: { nodes: [], pageInfo: { hasNextPage: true } } });
+  await r.poll();
+  assert.equal(r.resumedCalls, undefined);
+  assert.equal(r.schedules[0].status, "paused");
+  // Also reject non-local schedule scope cleanly.
+  r.scheduleScope = "all";
+  r.pr = fixture(3, false);
+  await r.poll();
+  assert.equal(r.resumedCalls, undefined);
+  assert.equal(
+    (await r.run("status")).mine.takeoverProblem,
+    "SCHEDULE_LIST",
+  );
 });

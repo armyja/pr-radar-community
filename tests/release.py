@@ -44,7 +44,7 @@ def validate(package, sandbox):
         require(m["id"] == "pr-radar-community" and m["icon"] == "assets/icon.png", "Identity")
         require(m["network"]["hosts"] == ["api.github.com"], "Changed network scope")
         require(m["agent"] == dict(tasks=True, observe=True,
-                hostTools=["usage", "github", "history", "handoff"]), "Review task permissions")
+                hostTools=["usage", "github", "history", "handoff", "scheduler"]), "Review task permissions")
         require(m["subscribe"] == {"hooks":["will-model-request"]} and m["confirm"], "Consent")
         require(not m.get("node") and not m.get("fs"), "Unexpected execution permissions")
         require(m["releaseNotes"].strip(), "Missing update notes")

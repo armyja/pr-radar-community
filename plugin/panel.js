@@ -65,6 +65,26 @@ const names = {
     "移标时没有可用关联任务，本次仅提醒",
     "No active task at release. Notification only.",
   ],
+  HOLD_PAUSED_GH: [
+    "等待讨论，已暂停 GitHub 跟进",
+    "On hold. GitHub follow-up paused.",
+  ],
+  HANDED_BACK: [
+    "标签已移除，已恢复 GitHub 跟进",
+    "Hold removed. GitHub follow-up resumed.",
+  ],
+  SCHEDULE_LIST: [
+    "无法读取本机调度列表，请检查调度权限",
+    "Could not read local schedules. Check scheduler permission.",
+  ],
+  SCHEDULE_PAUSE: [
+    "暂停原 GitHub 跟进失败，请检查调度权限",
+    "Could not pause GitHub follow-up. Check scheduler permission.",
+  ],
+  SCHEDULE_RESUME: [
+    "恢复原 GitHub 跟进失败，请检查调度权限",
+    "Could not resume GitHub follow-up. Check scheduler permission.",
+  ],
   NOTIFY: ["仅提醒，不唤醒任务", "Notify only. No task wake."],
   UNCHANGED_PR: ["还没有新变化", "No new changes"],
   SKIP_EVENT: ["已跳过本次，继续观察", "Skipped. Monitoring continues."],
@@ -360,6 +380,16 @@ async function update(op, data = {}) {
           "已关闭自动观察，保留手动设置",
           "Auto-watch off. Manual settings kept.",
         ),
+    takeover: data.enabled
+      ? t(
+          "已开启等待讨论自动暂停 / 移标自动恢复 GitHub 跟进",
+          "Auto-pause on hold and resume on release enabled",
+        )
+      : t("已关闭等待讨论接管", "Hold takeover disabled"),
+    restoreFollows: t(
+      "已恢复本插件暂停的 GitHub 跟进",
+      "Paused GitHub follow-ups restored",
+    ),
     rulesOnly: t("规则筛查已开启 · 0 token", "Rule checks enabled · 0 tokens"),
     acpAnalysis: t("ACP 主干分析已开启", "ACP mainline analysis enabled"),
     acpWakes: t("已允许续接已绑定任务", "Linked task wakes enabled"),
@@ -1739,6 +1769,44 @@ async function refresh() {
       () => update("mine", { enabled: !m, login: d.viewer }),
       m ? "" : "primary",
     );
+    if (m) {
+      el(
+        a,
+        "p",
+        m.takeover
+          ? t(
+              "接管中 · 挂上 awaiting-discussion 自动暂停本机 GitHub 跟进，撤标后自动恢复（已暂停 ",
+              "Takeover on · pauses local GitHub follow-up on hold and resumes on release (",
+            ) +
+              m.pausedFollows +
+              t(" 条）", " paused)")
+          : t(
+              "可选：遇到 awaiting-discussion 时自动暂停对应的本机 GitHub 跟进，撤标且仍开放后自动恢复交回 GitHub。",
+              "Optional: pause matching local GitHub follow-ups on awaiting-discussion and resume them once the label is removed.",
+            ),
+        m.takeover ? "good" : "",
+      );
+      if (m.takeoverProblem) el(a, "p", label(m.takeoverProblem), "warn");
+      btn(
+        a,
+        m.takeover
+          ? t("关闭接管", "Stop takeover")
+          : t(
+              "等待讨论时自动暂停 GitHub 跟进",
+              "Auto-pause GitHub follow-up on hold",
+            ),
+        () => update("takeover", { enabled: !m.takeover }),
+      );
+    }
+    const pausedTotal = d.pausedFollowCount || 0;
+    if (pausedTotal > 0)
+      btn(
+        a,
+        t("恢复已暂停的 GitHub 跟进 (", "Restore paused GitHub follow-ups (") +
+          pausedTotal +
+          ")",
+        () => update("restoreFollows"),
+      );
   }
   if (!d.rows.length)
     el(
@@ -1794,7 +1862,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.6.0");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.7.0");
   el(
     help,
     "p",

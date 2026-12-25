@@ -541,11 +541,220 @@ const active = (s) => items(s).filter((i) => !i.done);
 const mineLimit = 48;
 const canWake = (s) =>
   !!(s.prefs.auto && (s.prefs.source !== "antigravity" || s.prefs.acpWakes));
+function pausedFollowCount(s) {
+  return Object.values(s.pausedFollows || {}).filter(
+    (x) => !s.owner || !x.owner || x.owner === s.owner,
+  ).length;
+}
+function hasPausedFollow(s, n) {
+  return Object.values(s.pausedFollows || {}).some(
+    (x) => x.n === n && (!s.owner || !x.owner || x.owner === s.owner),
+  );
+}
+function matchPrSchedule(row, n) {
+  if (
+    typeof row?.id !== "string" ||
+    !/^[A-Za-z0-9_-]{1,128}$/.test(row.id) ||
+    row.kind !== "cron" ||
+    row.executionMode !== "agent"
+  )
+    return null;
+  const raw =
+    typeof row.prTrigger?.url === "string" ? row.prTrigger.url.trim() : "";
+  const m =
+    /^https:\/\/github\.com\/makecindy\/cindy\/pull\/([1-9][0-9]{0,9})$/i.exec(
+      raw,
+    );
+  if (!m || Number(m[1]) !== n) return null;
+  return raw;
+}
+async function localSchedules() {
+  let r;
+  try {
+    r = await host("schedule_list", { compact: true }, "cindy_scheduler");
+  } catch {
+    throw Error("SCHEDULE_LIST");
+  }
+  ok(r.scope === "local" && Array.isArray(r.data), "SCHEDULE_LIST");
+  return r.data;
+}
+async function syncHoldFollows(s, stamp) {
+  const ownedPaused = Object.entries(s.pausedFollows || {}).filter(
+    ([, x]) => !s.owner || !x.owner || x.owner === s.owner,
+  );
+  if (!s.mine?.takeover || !s.owner) return false;
+  const held = active(s).filter(
+    (i) => i.fromMine && i.held && !i.manual && !i.unknown,
+  );
+  if (!held.length && !ownedPaused.length) return false;
+  let dirty = false;
+  try {
+    const rows = await localSchedules();
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    s.pausedFollows ||= {};
+    // 1. Prune closed/merged/deleted/already-active records; resume ONLY those
+    //    whose PR was verified OPEN with awaiting-discussion removed.
+    for (const [id, entry] of ownedPaused) {
+      if (stamp !== undefined && stamp !== epoch) return dirty;
+      const item = s.items[entry.n];
+      const row = byId.get(id);
+      if (!row || !matchPrSchedule(row, entry.n) || row.status === "active") {
+        delete s.pausedFollows[id];
+        dirty = true;
+        continue;
+      }
+      if (item?.done) {
+        delete s.pausedFollows[id];
+        dirty = true;
+        continue;
+      }
+      if (
+        item &&
+        item.fromMine &&
+        !item.held &&
+        !item.manual &&
+        !item.unknown &&
+        row.status === "paused"
+      ) {
+        try {
+          await host("schedule_resume", { id }, "cindy_scheduler");
+        } catch {
+          throw Error("SCHEDULE_RESUME");
+        }
+        delete s.pausedFollows[id];
+        if (item.pending) {
+          item.consumed = item.pending.id;
+          item.recent = [item.pending.id, ...(item.recent || [])].slice(0, 16);
+          item.lastRelease = item.pending.edge;
+        }
+        resetCycle(item);
+        delete item.bind;
+        delete item.problem;
+        log(s, item, "HANDED_BACK");
+        dirty = true;
+      }
+    }
+    // 2. Pause active local GitHub PR schedules for held owned PRs.
+    for (const item of held) {
+      if (stamp !== undefined && stamp !== epoch) return dirty;
+      for (const row of rows) {
+        if (row.status !== "active") continue;
+        const url = matchPrSchedule(row, item.n);
+        if (!url) continue;
+        if (
+          Object.keys(s.pausedFollows).length >= mineLimit &&
+          !s.pausedFollows[row.id]
+        ) {
+          s.mine.takeoverProblem = "MINE_CAP";
+          dirty = true;
+          continue;
+        }
+        try {
+          await host("schedule_pause", { id: row.id }, "cindy_scheduler");
+        } catch {
+          throw Error("SCHEDULE_PAUSE");
+        }
+        s.pausedFollows[row.id] = {
+          n: item.n,
+          url,
+          at: now(),
+          owner: s.owner,
+        };
+        row.status = "paused";
+        resetCycle(item);
+        delete item.problem;
+        log(s, item, "HOLD_PAUSED_GH");
+        dirty = true;
+      }
+    }
+    if (s.mine.takeoverProblem) {
+      delete s.mine.takeoverProblem;
+      dirty = true;
+    }
+  } catch (e) {
+    s.mine.takeoverProblem = lastIssue = err(e);
+    dirty = true;
+  }
+  return dirty;
+}
+async function toggleTakeover(s, { enabled }) {
+  ok(typeof enabled === "boolean" && s.mine, "REFRESH");
+  if (!enabled) {
+    s.mine.takeover = false;
+    delete s.mine.takeoverProblem;
+    await save(s);
+    return { takeover: false, mine: mineStatus(s) };
+  }
+  s.mine.takeover = true;
+  delete s.mine.takeoverProblem;
+  const list = active(s).filter((i) => i.fromMine && !i.manual);
+  for (let k = 0; k < list.length; k += 6) {
+    const batch = list.slice(k, k + 6);
+    try {
+      const { rows } = await exact(
+        s,
+        batch.map((i) => i.n),
+        true,
+      );
+      for (const p of rows) observe(s, s.items[p.n], p);
+    } catch (e) {
+      s.mine.takeoverProblem = err(e);
+    }
+  }
+  await syncHoldFollows(s);
+  await save(s);
+  await badge(s);
+  return { takeover: true, mine: mineStatus(s) };
+}
+async function restoreAllFollows(s) {
+  if (s.mine?.takeover) {
+    s.mine.takeover = false;
+    delete s.mine.takeoverProblem;
+  }
+  const owned = Object.entries(s.pausedFollows || {}).filter(
+    ([, x]) => !s.owner || !x.owner || x.owner === s.owner,
+  );
+  if (!owned.length) {
+    await save(s);
+    return { restored: 0, pruned: 0, remaining: 0 };
+  }
+  const rows = await localSchedules();
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  let restored = 0,
+    pruned = 0;
+  for (const [id, entry] of owned) {
+    const row = byId.get(id);
+    if (!row || !matchPrSchedule(row, entry.n) || row.status === "active") {
+      delete s.pausedFollows[id];
+      pruned++;
+      continue;
+    }
+    if (s.items[entry.n]?.done) {
+      delete s.pausedFollows[id];
+      pruned++;
+      continue;
+    }
+    if (row.status === "paused") {
+      try {
+        await host("schedule_resume", { id }, "cindy_scheduler");
+      } catch {
+        throw Error("SCHEDULE_RESUME");
+      }
+      delete s.pausedFollows[id];
+      restored++;
+    }
+  }
+  await save(s);
+  return { restored, pruned, remaining: pausedFollowCount(s) };
+}
 function mineStatus(s) {
   if (!s.mine) return null;
   const rows = active(s).filter((i) => i.fromMine);
   return {
     ...s.mine,
+    takeover: !!s.mine.takeover,
+    pausedFollows: pausedFollowCount(s),
+    takeoverProblem: s.mine.takeoverProblem || null,
     observed: rows.length,
     held: rows.filter((i) => i.held).length,
     paused: rows.filter((i) => i.manual).length,
@@ -3350,12 +3559,15 @@ async function poll() {
   }
   const live = active(s);
   if (!live.length) {
+    if (mineReady && s.mine?.takeover && pausedFollowCount(s))
+      await syncHoldFollows(s, stamp);
     if (s.mine) await save(s);
     return scout(s, stamp);
   }
   // Check every label first. A held item never enters diff or model processing.
   let changed = false;
-  const detail = [];
+  const checked = [],
+    detail = [];
   for (let k = 0; k < live.length; k += 6) {
     const batch = live.slice(k, k + 6);
     try {
@@ -3367,12 +3579,7 @@ async function poll() {
       for (const p of rows) {
         const i = s.items[p.n];
         if (observe(s, i, p)) changed = true;
-        if (
-          runnable(i) &&
-          (!i.fromMine ||
-            (mineReady && canWake(s) && !i.locked && (i.pending || i.cycle)))
-        )
-          detail.push(i);
+        checked.push(i);
       }
     } catch (e) {
       for (const i of batch) {
@@ -3381,6 +3588,17 @@ async function poll() {
       }
       lastIssue = err(e);
     }
+  }
+  if (stamp !== epoch) return;
+  if (mineReady && (await syncHoldFollows(s, stamp))) changed = true;
+  for (const i of checked) {
+    if (
+      runnable(i) &&
+      !hasPausedFollow(s, i.n) &&
+      (!i.fromMine ||
+        (mineReady && canWake(s) && !i.locked && (i.pending || i.cycle)))
+    )
+      detail.push(i);
   }
   await save(s);
   if (changed) {
@@ -3796,6 +4014,7 @@ function snapshot(s) {
     ticks,
     lastTick,
     mine: mineStatus(s),
+    pausedFollowCount: pausedFollowCount(s),
     watchedCount: items(s).length,
     enabled: active(s).length,
   };
@@ -3952,6 +4171,31 @@ async function handle(m) {
         ),
       );
     return toggleMine(s, m);
+  }
+  if (op === "takeover") {
+    if (m.enabled)
+      await confirmAction(
+        m,
+        tr(
+          "检测到本人 makecindy/cindy PR 出现 awaiting-discussion 标签时，暂停对应的本机 GitHub 自动跟进调度；核实移标且仍开放后自动恢复交回 GitHub 插件。不删除调度、不改全局设置，也不碰其他定时任务或手动已暂停的调度。",
+          "When your makecindy/cindy PR gets awaiting-discussion, pause its matching local GitHub follow-up schedule. Once the label is verified removed and the PR is still open, resume it back to GitHub. Never deletes schedules, changes global settings, or touches other or manually paused schedules.",
+        ),
+      );
+    return toggleTakeover(s, m);
+  }
+  if (op === "restoreFollows") {
+    await confirmAction(
+      m,
+      tr(
+        "关闭等待讨论接管，并恢复由本插件暂停的 " +
+          pausedFollowCount(s) +
+          " 条本机 GitHub PR 跟进调度（已关闭或已合并的 PR 不会恢复）。",
+        "Turn off hold takeover and resume the " +
+          pausedFollowCount(s) +
+          " local GitHub PR follow-up schedule(s) paused by Radar. Closed or merged PRs stay paused.",
+      ),
+    );
+    return restoreAllFollows(s);
   }
   if (op === "coverage") {
     const level = m.level,
@@ -4474,8 +4718,9 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.6.0",
+    version: "1.7.0",
     mine: mineStatus(s),
+    pausedFollowCount: pausedFollowCount(s),
     coverage: s.prefs.coverage || 0,
     lastScope: s.trunk?.lastScope,
     lastOutcome: s.trunk?.outcome,
@@ -4580,6 +4825,8 @@ bc.onmessage = ({ data: m }) => {
         "stopTrunk",
         "coverage",
         "mine",
+        "takeover",
+        "restoreFollows",
       ].includes(m.op)
     )
       epoch++;

@@ -156,6 +156,23 @@ async function check() {
                     },
                   ],
                 },
+                schedule_list: {
+                  scope: "local",
+                  data: [
+                    {
+                      id: "gh-pr-2",
+                      status: "active",
+                      kind: "cron",
+                      executionMode: "agent",
+                      prTrigger: {
+                        url: "https://github.com/makecindy/cindy/pull/2",
+                        change: "any",
+                      },
+                    },
+                  ],
+                },
+                schedule_pause: { paused: true },
+                schedule_resume: { resumed: true },
                 list_tasks: {
                   totalMatching: 0,
                   hasMore: false,
@@ -393,13 +410,30 @@ async function check() {
         2,
       );
       assert.ok(!data.radar);
-      const mineToggle = page.locator(".mineSettings button");
+      const mineToggle = page.locator(".mineSettings button").first();
       await mineToggle.click();
       await expect(zh ? "自动观察已开启" : "Auto-watch on");
       await expect(
         zh
           ? "已纳入 7 · 待讨论 5 · 待续接 0"
           : "Watching 7 · On hold 5 · Pending 0",
+      );
+      await page
+        .getByText(
+          zh
+            ? "等待讨论时自动暂停 GitHub 跟进"
+            : "Auto-pause GitHub follow-up on hold",
+          { exact: true },
+        )
+        .click();
+      await expect(zh ? "关闭接管" : "Stop takeover");
+      await page
+        .getByText(zh ? "关闭接管" : "Stop takeover", { exact: true })
+        .click();
+      await expect(
+        zh
+          ? "等待讨论时自动暂停 GitHub 跟进"
+          : "Auto-pause GitHub follow-up on hold",
       );
       await fit();
       await mineToggle.click();

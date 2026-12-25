@@ -2,6 +2,16 @@
 
 面向 makecindy/cindy 贡献者的独立社区插件。显示名为 Cindy PR 巡检，市场技术标识与命令为 `pr-radar-community`。源文件在 `plugin/`，不需要构建。仅该子目录参加 Forge 打包。测试、验证记录、依赖和仓库信息留在包外。
 
+## v1.7.0 本机升级
+
+### 等待讨论自动暂停 / 撤标自动恢复 GitHub 跟进
+
+在「我的 PR」开启自动观察后，可另行开启「等待讨论时自动暂停 GitHub 跟进」（默认关闭，需要本机调度器权限 `scheduler`）。
+
+- 检测到本人 `makecindy/cindy` PR 挂上 `awaiting-discussion` 时，自动调用 `schedule_pause` 暂停该 PR 对应的本机 GitHub 跟进调度（按 `prTrigger.url` 精确匹配，不删除调度，不改 `cindy-github` 全局设置，也不碰其他定时任务或你手动暂停的调度）。
+- 核实 `awaiting-discussion` 被移除且 PR 仍开放时，自动调用 `schedule_resume` **仅恢复由本插件暂停的调度**交回 GitHub 插件继续跟进，并跳过重复唤醒。PR 已关闭或合并时不会恢复，直接清理记录。
+- 暂停期间受影响 PR 不会因上游或机器人评论反复唤醒。存在最多约 2 分钟轮询窗口；仅作用本机调度，不跨电脑操作。关闭接管后仍可点「恢复已暂停的 GitHub 跟进」一键恢复。
+
 ## v1.6.0 本机升级
 
 ### 不用逐条关注
@@ -75,11 +85,11 @@
 
 「AI 设置」可选 Codex、Claude Code 或 Antigravity，按本机订阅账号核验所有窗口、重置时间及实际执行线路。仅有反重力 ACP 连接或 Gemini API 无法核验订阅余量。每家单独预留，共用滚动 24 小时上限，统一设置只保存偏好。切换来源后请回面板选择账号和模型，核对后确认启用。仅续接可不选决策模型，原任务必须匹配同一订阅。读数超过三分钟、计费不明、来源不符或普通任务忙时均不自动消费。
 
-### 插件反馈 · v1.6.0
+### 插件反馈 · v1.7.0
 
 请先[查阅已有反馈](https://github.com/armyja/pr-radar-community/issues)，再到独立社区仓库[报告问题 / 功能建议](https://github.com/armyja/pr-radar-community/issues/new/choose)。Issue 公开可见，请删除账号、任务内容、路径和凭据后手动提交。插件不会自动上报。
 
-### Plugin feedback · v1.6.0
+### Plugin feedback · v1.7.0
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.
 

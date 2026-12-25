@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -52,7 +52,7 @@
   "agent": {
     "tasks": true,
     "observe": true,
-    "hostTools": ["usage", "github", "history", "handoff"]
+    "hostTools": ["usage", "github", "history", "handoff", "scheduler"]
   },
   "subscribe": {
     "hooks": ["will-model-request"]
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "在「我的 PR」一次开启自动观察，涵盖当前和新开的本人 PR。移除等待讨论标签后，自动匹配唯一关联的专用任务，按原有额度限制继续跟进。已有其他跟进时不会重复发送。保留单条暂停和手动设置。升级默认关闭。",
+  "releaseNotes": "新增本机调度器权限（scheduler），仅用于默认关闭的可选功能「等待讨论时暂停 GitHub 跟进」：检测到本人 makecindy/cindy PR 挂上 awaiting-discussion 时暂停对应的本机 PR 跟进调度，核实移标且仍开放后自动恢复交回 GitHub 插件；不删除调度、不改全局设置、不碰其他定时任务或手动已暂停的调度，关闭时可一键恢复。",
   "mcpApps": {
     "host": {
       "settings": [
