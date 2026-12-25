@@ -850,7 +850,8 @@ function row(r) {
     btn(actions, i.manual ? t("继续观察", "Resume") : t("暂停", "Pause"), () =>
       update(i.manual ? "resume" : "pause", { n }),
     );
-  if (i.problem) el(a, "p", label(i.problem), "warn oldProgress");
+  if (i.problem && (!i.fromMine || i.problem !== "QUOTA_OFF"))
+    el(a, "p", label(i.problem), "warn oldProgress");
   if (!closed && !i.manual && !r.held && !r.uncertain && !r.draft) {
     btn(actions, t("筛查线索", "Screen"), async () => {
       await update("check", { n });
@@ -882,6 +883,19 @@ function row(r) {
       t("上次处理 · ", "Last outcome · ") + label(i.delivery),
       "oldProgress",
     );
+  if (i.fromMine) {
+    if (i.progress)
+      el(
+        a,
+        "p",
+        t("最后进展 ", "Latest ") +
+          stamp(i.progress.time) +
+          " · " +
+          label(i.progress.kind),
+        "oldProgress",
+      );
+    return;
+  }
   const manage = el(a, "section", null, "line");
   if (!closed) {
     el(
@@ -1957,15 +1971,37 @@ async function refresh() {
     requestAnimationFrame(() => window.cindyMobile?.contentRendered?.(token));
   }
 }
+function paintShell() {
+  document.documentElement.lang = cn ? "zh-CN" : "en";
+  $("heading").textContent = [
+    t("我的开放 PR", "My open PRs"),
+    t("已关注", "Watching"),
+    t("主干找 Bug", "Find bugs"),
+    t("设置", "Settings"),
+  ][[0, 1, 3, 2].indexOf(tab)];
+  $("refresh").textContent = t("↻ 刷新", "↻ Refresh");
+  renderTabs();
+}
 async function init() {
   try {
-    const c = (await (await fetch("/app-context")).json()).context;
-    cn = (c.uiLocale ?? c.locale) === "zh-CN";
+    const saved = localStorage.getItem("radar-lang");
+    if (saved) cn = saved === "zh-CN";
+    else cn = /^zh/i.test(navigator.language || "");
   } catch {}
-  document.documentElement.lang = cn ? "zh-CN" : "en";
+  paintShell();
+  say(t("正在读取 PR…", "Loading PRs…"));
+  try {
+    const r = await fetch("/app-context", { signal: AbortSignal.timeout(2000) });
+    const c = (await r.json()).context;
+    cn = (c.uiLocale ?? c.locale) === "zh-CN";
+    try {
+      localStorage.setItem("radar-lang", cn ? "zh-CN" : "en");
+    } catch {}
+    paintShell();
+  } catch {}
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.5");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.6");
   el(
     help,
     "p",

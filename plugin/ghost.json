@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.9.5",
+  "version": "1.9.6",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "调整「智能路由兜底」触发条件：去掉 ≤ 10% 余量阈值，改为仅在原模型真正不可用或额度耗尽（remaining <= 0 / exhausted / quota_exceeded）时才自动切换到所选智能路由。",
+  "releaseNotes": "精简「我的 PR」卡片并优化冷启动：自动观察的 PR 卡片不再默认展开旧版「移除等待讨论标签后 / 改为仅提醒 / 移标匹配原任务」大块设置，仅保留状态标签、核对跟进与暂停；同时为 /app-context 增加 2 秒超时并立刻渲染标题与标签栏，消除冷启动时的英文 PR Radar … 空白画面。",
   "mcpApps": {
     "host": {
       "settings": [
