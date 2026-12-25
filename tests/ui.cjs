@@ -436,56 +436,7 @@ async function check() {
         2,
       );
       assert.ok(!data.radar);
-      const mineToggle = page.locator(".mineSettings button").first();
-      await mineToggle.click();
-      await expect(zh ? "自动观察已开启" : "Auto-watch on");
-      await expect(
-        zh
-          ? "已纳入 7 · 待讨论 5 · 待续接 0"
-          : "Watching 7 · On hold 5 · Pending 0",
-      );
-      await page
-        .getByText(
-          zh
-            ? "等待讨论时自动暂停 GitHub 跟进"
-            : "Auto-pause GitHub follow-up on hold",
-          { exact: true },
-        )
-        .click();
-      await expect(zh ? "关闭接管" : "Stop takeover");
-      await page
-        .getByText(zh ? "关闭接管" : "Stop takeover", { exact: true })
-        .click();
-      await expect(
-        zh
-          ? "等待讨论时自动暂停 GitHub 跟进"
-          : "Auto-pause GitHub follow-up on hold",
-      );
-      await page
-        .getByText(
-          zh ? "选择或刷新智能路由" : "Pick or refresh smart route",
-          { exact: true },
-        )
-        .click();
-      await expect(zh ? "开启自动切换" : "Enable auto-switch");
-      const routeOpt = await page
-        .locator('.routeGuardBox select option')
-        .first()
-        .textContent();
-      assert.ok(routeOpt.includes("Cindy PR · 订阅余量优先"));
-      await page
-        .getByText(zh ? "开启自动切换" : "Enable auto-switch", { exact: true })
-        .click();
-      await expect(zh ? "关闭路由托管" : "Stop route guard");
-      await page
-        .getByText(zh ? "关闭路由托管" : "Stop route guard", { exact: true })
-        .click();
-      await expect(zh ? "智能路由托管（可选）" : "Smart route guard (optional)");
-      await fit();
-      await mineToggle.click();
-      await expect(zh ? "开启自动跟进" : "Enable auto-follow");
-      assert.equal(data.radar.mine, undefined);
-      assert.equal(Object.keys(data.radar.items).length, 0);
+      await expect(zh ? "自动跟进未开启" : "Auto-follow off");
       await fit();
       await page.getByText(zh ? "下一页" : "Next", { exact: true }).click();
       await expect("2 / 2");
@@ -629,13 +580,48 @@ async function check() {
       );
       await fit();
       await page.locator("#tabs button").nth(2).click();
-      await expect(zh ? "检查主干代码" : "Check mainline");
+      await expect(zh ? "主干找 Bug" : "Find bugs");
       await expect(
         zh ? "开启规则筛查 · 0 token" : "Enable rule checks · 0 tokens",
       );
       await fit();
       await page.locator("#tabs button").last().click();
-      await expect(zh ? "不用 AI 也能找问题 ›" : "Find bugs without AI ›");
+      await expect(zh ? "2. 我的 PR 自动跟进" : "2. My PR auto-follow");
+      await expect(
+        zh ? "3. 智能路由兜底（可选）" : "3. Smart route guard (optional)",
+      );
+      const mineToggle = page.locator(".mineSettings button").first();
+      await mineToggle.click();
+      await expect(
+        zh ? "2. 我的 PR 自动跟进（已开启）" : "2. My PR auto-follow (on)",
+      );
+      await page
+        .getByText(
+          zh ? "选择或刷新智能路由" : "Pick or refresh smart route",
+          { exact: true },
+        )
+        .click();
+      await expect(zh ? "开启自动切换" : "Enable auto-switch");
+      const routeOpt = await page
+        .locator(".routeGuardBox select option")
+        .first()
+        .textContent();
+      assert.ok(routeOpt.includes("Cindy PR · 订阅余量优先"));
+      await page
+        .getByText(zh ? "开启自动切换" : "Enable auto-switch", { exact: true })
+        .click();
+      await expect(zh ? "关闭路由托管" : "Stop route guard");
+      await page
+        .getByText(zh ? "关闭路由托管" : "Stop route guard", { exact: true })
+        .click();
+      await expect(
+        zh ? "3. 智能路由兜底（可选）" : "3. Smart route guard (optional)",
+      );
+      await mineToggle.click();
+      await expect(zh ? "2. 我的 PR 自动跟进" : "2. My PR auto-follow");
+      assert.equal(data.radar.mine, undefined);
+      await page.locator("#view details > summary").first().click();
+      await page.locator("#source").waitFor({ state: "visible" });
       const src = page.locator("#source");
       assert.equal(await src.locator("option").count(), 3);
       await src.selectOption({ index: 2 });
@@ -793,7 +779,8 @@ async function check() {
       await page
         .getByText(zh ? "停止自动工作" : "Stop automation", { exact: true })
         .click();
-      await expect(zh ? "不用 AI 也能找问题 ›" : "Find bugs without AI ›");
+      await settled();
+      await expect(zh ? "2. 我的 PR 自动跟进" : "2. My PR auto-follow");
       await fit();
       assert.ok(!data.radar.prefs.coverage);
       assert.deepEqual(errors, []);

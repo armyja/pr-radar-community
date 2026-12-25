@@ -32,6 +32,7 @@ let cn = false,
   lastTick = 0,
   lastPoll = 0,
   lastIssue = "",
+  lastViewer = "",
   busy = false,
   queue = Promise.resolve(),
   epoch = 0;
@@ -616,12 +617,25 @@ async function syncHoldFollows(s, stamp) {
         !item.unknown &&
         row.status === "paused"
       ) {
+        let prevActivity = null,
+          prevTaskId = null;
+        try {
+          const live = await originalTasks(item.n);
+          if (live.length === 1) {
+            const t = await inboxTask(live[0]);
+            if (t?.lastActivityAt && Number.isFinite(Date.parse(t.lastActivityAt))) {
+              prevActivity = t.lastActivityAt;
+              prevTaskId = live[0].id;
+            }
+          }
+        } catch {}
         try {
           await host("schedule_resume", { id }, "cindy_scheduler");
         } catch {
           throw Error("SCHEDULE_RESUME");
         }
         delete s.pausedFollows[id];
+        const edge = item.pending?.edge || item.lastRelease || null;
         if (item.pending) {
           item.consumed = item.pending.id;
           item.recent = [item.pending.id, ...(item.recent || [])].slice(0, 16);
@@ -630,6 +644,14 @@ async function syncHoldFollows(s, stamp) {
         resetCycle(item);
         delete item.bind;
         delete item.problem;
+        item.ghWatch = {
+          at: now(),
+          scheduleId: id,
+          edge,
+          activity: prevActivity,
+          taskId: prevTaskId,
+          woken: false,
+        };
         log(s, item, "HANDED_BACK");
         dirty = true;
       }
@@ -662,6 +684,7 @@ async function syncHoldFollows(s, stamp) {
         };
         row.status = "paused";
         resetCycle(item);
+        delete item.ghWatch;
         delete item.problem;
         log(s, item, "HOLD_PAUSED_GH");
         dirty = true;
@@ -747,6 +770,72 @@ async function restoreAllFollows(s) {
   await save(s);
   return { restored, pruned, remaining: pausedFollowCount(s) };
 }
+function ghWatchingCount(s) {
+  return active(s).filter(
+    (i) => i.fromMine && !i.held && !i.manual && i.ghWatch && !i.ghWatch.woken,
+  ).length;
+}
+async function checkSilentHandbacks(s, stamp) {
+  if (!s.mine) return false;
+  let dirty = false;
+  for (const item of active(s)) {
+    if (stamp !== undefined && stamp !== epoch) return dirty;
+    const w = item.ghWatch;
+    if (!item.fromMine || !w || w.woken) continue;
+    if (item.held || item.manual || item.done) {
+      delete item.ghWatch;
+      dirty = true;
+      continue;
+    }
+    if (item.unknown || item.locked || item.pending) continue;
+    if (since(w.at) < 10 * MIN) continue;
+    if (since(w.at) > DAY) {
+      delete item.ghWatch;
+      dirty = true;
+      continue;
+    }
+    try {
+      const live = await originalTasks(item.n);
+      if (live.length !== 1) {
+        delete item.ghWatch;
+        dirty = true;
+        continue;
+      }
+      const target = await inboxTask(live[0], true);
+      if (!target) continue;
+      const reacted =
+        target.section === "working" ||
+        target.waiting ||
+        (w.activity &&
+          Number.isFinite(Date.parse(target.lastActivityAt)) &&
+          Date.parse(target.lastActivityAt) > Date.parse(w.activity));
+      if (reacted) {
+        delete item.ghWatch;
+        log(s, item, "GH_RESPONDED");
+        dirty = true;
+        continue;
+      }
+      if (!canWake(s)) {
+        item.problem = "QUOTA_OFF";
+        dirty = true;
+        continue;
+      }
+      item.cycle = w.edge || "ghfb";
+      item.pending = {
+        id: "ghfb:" + w.scheduleId + ":" + w.at,
+        edge: item.cycle,
+        reason: "REMOVED",
+        head: item.head,
+        at: now(),
+        fallback: true,
+      };
+      dirty = true;
+    } catch {
+      continue;
+    }
+  }
+  return dirty;
+}
 function mineStatus(s) {
   if (!s.mine) return null;
   const rows = active(s).filter((i) => i.fromMine);
@@ -754,6 +843,7 @@ function mineStatus(s) {
     ...s.mine,
     takeover: !!s.mine.takeover,
     pausedFollows: pausedFollowCount(s),
+    ghWatching: ghWatchingCount(s),
     takeoverProblem: s.mine.takeoverProblem || null,
     observed: rows.length,
     held: rows.filter((i) => i.held).length,
@@ -984,6 +1074,7 @@ async function syncMine(s, callId, login) {
     callId,
   );
   owner(s, d);
+  if (d.viewer?.login) lastViewer = d.viewer.login;
   ok(d.viewer.login && (!login || login === d.viewer.login), "ACCOUNT");
   const { nodes, issueCount } = d.mine || {};
   ok(
@@ -1041,14 +1132,17 @@ async function toggleMine(s, { enabled, login }, callId) {
     "ACCOUNT",
   );
   if (enabled) {
-    s.mine ||= { since: now() };
+    s.mine ||= { since: now(), takeover: true };
+    if (s.mine.takeover === undefined) s.mine.takeover = true;
     await syncMine(s, callId, login);
+    await syncHoldFollows(s);
   } else {
     // A local stop must work even offline. Keep explicit selections and receipts.
     delete s.mine;
     for (const i of items(s))
       if (i.fromMine) {
         resetCycle(i);
+        delete i.ghWatch;
         delete i.bind;
         if (i.manual || i.locked || i.finding || i.proof) {
           delete i.fromMine;
@@ -1097,6 +1191,7 @@ async function board(
       callId,
     );
     owner(s, d);
+    if (d.viewer?.login) lastViewer = d.viewer.login;
     total = all.length;
     heldTotal = watchedCount(all, d.repository);
     const order = (i) => priority(d.repository["p" + i.n]);
@@ -1944,7 +2039,7 @@ async function linked(n) {
     status: t.status,
   }));
 }
-async function inboxTask({ id, title }) {
+async function inboxTask({ id, title }, allowFollowing = false) {
   ok(title, "EXCLUSIVE");
   const inbox = await host("list_tasks", {
     scope: "all",
@@ -1953,7 +2048,7 @@ async function inboxTask({ id, title }) {
     limit: 100,
   });
   const target = inbox.tasks?.find((t) => t.id === id);
-  ok(!target?.following && !target?.companion, "COMPETING");
+  ok((allowFollowing || !target?.following) && !target?.companion, "COMPETING");
   return target;
 }
 // A dashboard conversation can mention many PRs. Ignore only proven incidental
@@ -1990,7 +2085,7 @@ async function originalTasks(n) {
   ok(dedicated.length === 1, "COMPETING");
   return dedicated;
 }
-async function task(n, id, automatic = false) {
+async function task(n, id, automatic = false, allowFollowing = false) {
   const matches = automatic ? await originalTasks(n) : await linked(n);
   ok(
     matches.some((t) => t.id === id),
@@ -2013,7 +2108,7 @@ async function task(n, id, automatic = false) {
   );
   const match = matches.find((t) => t.id === id && t.status === "active");
   ok(match, "EXCLUSIVE");
-  const target = await inboxTask(match);
+  const target = await inboxTask(match, allowFollowing);
   ok(
     target &&
       !target.waiting &&
@@ -2025,7 +2120,7 @@ async function task(n, id, automatic = false) {
     target?.kind === "task" &&
       target.section === "inbox" &&
       !target.companion &&
-      !target.following &&
+      (allowFollowing || !target.following) &&
       !target.archived &&
       !target.snoozedUntil &&
       !target.waiting &&
@@ -2080,7 +2175,7 @@ async function matchOriginal(s, i) {
   ok(!i.candidate || i.candidate === id, "LINK");
   ok(!items(s).some((j) => j !== i && j.bind?.id === id), "COMPETING");
   i.candidate = id;
-  const b = await task(i.n, id, true);
+  const b = await task(i.n, id, true, !!i.pending?.fallback);
   ok(
     b.provider === s.prefs.pin?.provider &&
       b.engine === engineOf[s.prefs.source],
@@ -2090,7 +2185,7 @@ async function matchOriginal(s, i) {
 }
 async function sessionGate(s, i) {
   const b = i.bind,
-    t = await task(i.n, b.id, i.fromMine);
+    t = await task(i.n, b.id, i.fromMine, !!i.pending?.fallback);
   ok(
     ["provider", "model", "engine", "generation"].every((k) => t[k] === b[k]),
     "ROUTE",
@@ -2157,17 +2252,19 @@ function checkEvent(i, p, before) {
     "STALE",
   );
   ok(
-    i.pending.edge === i.cycle &&
-      ((p.event === i.cycle && p.edge === "UnlabeledEvent") ||
-        (!p.event &&
-          i.pending.reason !== "REMOVED" &&
-          i.lastRelease === i.cycle)),
+    i.pending.fallback ||
+      (i.pending.edge === i.cycle &&
+        ((p.event === i.cycle && p.edge === "UnlabeledEvent") ||
+          (!p.event &&
+            i.pending.reason !== "REMOVED" &&
+            i.lastRelease === i.cycle))),
     "UNVERIFIED",
   );
 }
 function consumeEvent(i, p) {
-  const { id, reason } = i.pending;
+  const { id, reason, fallback } = i.pending;
   delete i.candidate;
+  if (fallback) delete i.ghWatch;
   i.consumed = id;
   i.recent = [id, ...(i.recent || [])].slice(0, 16);
   if (reason === "REMOVED") i.lastRelease = i.cycle;
@@ -2195,7 +2292,7 @@ async function spend(s, i, isWake, manual, stamp, selection, permit) {
   }
   await idle();
   if (isWake) {
-    const latest = await task(i.n, i.bind.id, i.fromMine);
+    const latest = await task(i.n, i.bind.id, i.fromMine, !!i.pending?.fallback);
     ok(JSON.stringify(first) === JSON.stringify(latest), "BUSY");
     await idle();
   }
@@ -3803,6 +3900,8 @@ async function poll() {
   if (stamp !== epoch) return;
   if (mineReady && (await syncHoldFollows(s, stamp))) changed = true;
   if (stamp !== epoch) return;
+  if (mineReady && (await checkSilentHandbacks(s, stamp))) changed = true;
+  if (stamp !== epoch) return;
   if (mineReady && s.routeGuard?.enabled) {
     const rg = await syncRouteGuard(s, stamp, false);
     if (rg.switched) changed = true;
@@ -4229,6 +4328,7 @@ function snapshot(s) {
     lastIssue,
     ticks,
     lastTick,
+    viewer: lastViewer,
     mine: mineStatus(s),
     routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),
@@ -4379,12 +4479,12 @@ async function handle(m) {
       await confirmAction(
         m,
         tr(
-          "自动观察 @" +
+          "自动盯住 @" +
             m.login +
-            " 现在和新开的 Cindy PR。移标后自动匹配唯一关联的专用任务，后续实质变化继续跟进。使用已确认的订阅额度，每次一份，整轮无 token 硬上限。不会新建任务或改动已有跟进。",
+            " 现在和新开的 Cindy PR。挂上 awaiting-discussion 自动暂停本机 GitHub 跟进；撤标且仍开放先恢复 GitHub 跟进，若超过 10 分钟无反应（或未开 GitHub 跟进）且已配好可用额度，再兜底唤醒唯一关联的专用任务 1 次。",
           "Watch current and future Cindy PRs by @" +
             m.login +
-            ". After hold removal and later material changes, resume the unique dedicated linked task using confirmed subscription limits. One unit per wake, no full-turn token cap. No new tasks or changes to existing watchers.",
+            ". Pause matching local GitHub follow-ups on awaiting-discussion, resume them on release, and fall back to waking the unique dedicated task once if GitHub stays silent for 10 minutes (or has no schedule) with valid quota.",
         ),
       );
     return toggleMine(s, m);
@@ -5006,7 +5106,7 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.8.0",
+    version: "1.9.0",
     mine: mineStatus(s),
     routeGuard: routeGuardStatus(s),
     pausedFollowCount: pausedFollowCount(s),

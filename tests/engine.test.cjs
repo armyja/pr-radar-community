@@ -2717,8 +2717,7 @@ test("takeover pauses matching active GitHub PR schedule on hold, resumes on rel
     { id: "ordinary", status: "active", kind: "cron", executionMode: "agent" },
   ];
   await myPR(r);
-  assert.equal((await r.run("status")).mine.takeover, false);
-  await r.run("takeover", { enabled: true });
+  assert.equal((await r.run("status")).mine.takeover, true);
   assert.deepEqual(r.pausedCalls, ["gh-pr-7"]);
   assert.equal(r.schedules[0].status, "paused");
   assert.equal(r.schedules[1].status, "paused");
@@ -2785,6 +2784,12 @@ test("takeover respects manual Radar pause and truncated label snapshots", async
   const r = rig();
   r.schedules = [schedRow()];
   await myPR(r);
+  assert.equal(r.schedules[0].status, "paused");
+  // Restore so PR #7 is active again, manually pause PR #7 in Radar, then re-enable takeover: must skip it.
+  await r.run("restoreFollows");
+  r.pausedCalls = undefined;
+  r.resumedCalls = undefined;
+  assert.equal(r.schedules[0].status, "active");
   await r.run("pause", { n: 7 });
   await r.run("takeover", { enabled: true });
   assert.equal(r.pausedCalls, undefined);
@@ -2910,4 +2915,46 @@ test("routeGuard skips busy tasks, detects mixed billing, and applyRoute binds u
     assert.match(e.message, /ROUTE_GONE/),
   );
   assert.deepEqual(r.runtimeSets, []);
+});
+test("silent GitHub hand-back waits 10 min, cancels if GitHub responds, or fallback-wakes once if silent", async () => {
+  // Case A: GitHub responds before fallback -> cancels ghWatch, zero duplicate wake.
+  const a = rig();
+  a.schedules = [schedRow()];
+  await myPR(a);
+  assert.equal(a.schedules[0].status, "paused");
+  a.pr = fixture(2, false);
+  await a.poll();
+  assert.deepEqual(a.resumedCalls, ["gh-pr-7"]);
+  assert.equal(a.sent.length, 0);
+  assert.equal((await a.run("status")).mine.ghWatching, 1);
+  // T+5 min: still inside grace window -> no fallback wake.
+  a.clock += 5 * 60000;
+  await a.poll();
+  assert.equal(a.sent.length, 0);
+  assert.equal((await a.run("status")).mine.ghWatching, 1);
+  // T+11 min with newer activity -> GitHub responded, clear watch, no wake.
+  a.clock += 6 * 60000;
+  a.activity = a.clock - 60000;
+  await a.poll();
+  assert.equal(a.sent.length, 0);
+  assert.equal((await a.run("status")).mine.ghWatching, 0);
+  assert.equal(a.kv.radar.events[0].kind, "GH_RESPONDED");
+
+  // Case B: GitHub stays completely silent for >= 10 min -> exactly ONE fallback wake.
+  const b = rig();
+  b.schedules = [schedRow()];
+  b.following = true; // Schedule is active again on host after resume!
+  await myPR(b);
+  b.pr = fixture(2, false);
+  await b.poll();
+  assert.deepEqual(b.resumedCalls, ["gh-pr-7"]);
+  assert.equal(b.sent.length, 0);
+  b.clock += 11 * 60000;
+  await b.poll();
+  assert.equal(b.sent.length, 1);
+  assert.equal((await b.run("status")).mine.ghWatching, 0);
+  // Next poll must NOT send a second fallback wake.
+  b.clock += 15 * 60000;
+  await b.poll();
+  assert.equal(b.sent.length, 1);
 });

@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "新增 control 宿主权限，仅用于默认关闭的「智能路由托管」：只读查询本机自定义智能路由与 PR 任务运行态，仅在用户确认后通过 set_session_runtime 把空闲、专用、尚未托管路由的 PR 任务切到用户指定的智能路由（绝不删除、分叉、回退任务，也不修改权限档或路由本身）。同时优化「主干找 Bug」「巡检直接唤醒」「我的 PR 标签托管」文案。",
+  "releaseNotes": "简化界面与设置：把所有开关统一收进「设置」页（主干找 Bug、我的 PR 自动跟进、智能路由兜底），「我的 PR」页改为清爽的 PR 列表，移除「可选 · 续接已绑定的 PR 任务」与「巡检直接唤醒」等易混淆文案。开启「我的 PR 自动跟进」后自动暂停等待讨论的本机 GitHub 跟进，撤标先恢复 GitHub 跟进；若超过 10 分钟无反应（或未开 GitHub 跟进）且已配好可用额度，自动兜底唤醒原任务 1 次。",
   "mcpApps": {
     "host": {
       "settings": [

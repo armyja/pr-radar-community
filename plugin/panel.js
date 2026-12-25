@@ -15,6 +15,7 @@ let cn = false,
   actionButton,
   lastOptions,
   editing = false,
+  advOpen = false,
   receiptTimer;
 const t = (z, e) => (cn ? z : e),
   stamp = (time) =>
@@ -121,7 +122,11 @@ const names = {
     "来源或账号不一致。请核对原任务引擎和余量来源。",
     "Source or account mismatch. Check the task route and budget.",
   ],
-  QUOTA_OFF: ["请在「AI 设置」确认后启用", "Confirm activation under AI setup"],
+  GH_RESPONDED: [
+    "GitHub 跟进已响应，无需兜底唤醒",
+    "GitHub follow-up responded. No fallback wake needed.",
+  ],
+  QUOTA_OFF: ["如需兜底唤醒，请在「设置」高级里配置额度", "Configure quota under Settings to enable fallback wakes"],
   GROUP: [
     "供应组可能切换账户，已阻止",
     "Account switching is possible. Blocked.",
@@ -365,14 +370,15 @@ function renderTabs() {
   [
     t("我的 PR", "Mine"),
     t("已关注", "Watching"),
-    t("找问题", "Find bugs"),
-    t("AI 设置", "AI setup"),
+    t("主干找 Bug", "Find bugs"),
+    t("设置", "Settings"),
   ].forEach((x, k) =>
     btn(
       $("tabs"),
       x,
       async () => {
         editing = false;
+        advOpen = false;
         viewedSource = viewedAcpModel = undefined;
         tab = [0, 1, 3, 2][k];
         page = 1;
@@ -391,10 +397,10 @@ function focusReceipt(op) {
 async function update(op, data = {}) {
   const feedback = {
     mine: data.enabled
-      ? t("已自动观察我的 PR", "Auto-watch enabled")
+      ? t("已开启我的 PR 自动跟进", "My PR auto-follow enabled")
       : t(
-          "已关闭自动观察，保留手动设置",
-          "Auto-watch off. Manual settings kept.",
+          "已关闭我的 PR 自动跟进，保留手动设置",
+          "Auto-follow off. Manual settings kept.",
         ),
     takeover: data.enabled
       ? t(
@@ -415,7 +421,7 @@ async function update(op, data = {}) {
     ),
     rulesOnly: t("规则筛查已开启 · 0 token", "Rule checks enabled · 0 tokens"),
     acpAnalysis: t("ACP 主干分析已开启", "ACP mainline analysis enabled"),
-    acpWakes: t("已允许续接已绑定任务", "Linked task wakes enabled"),
+    acpWakes: t("已开启兜底唤醒额度", "Fallback wake quota enabled"),
     prefs: t("AI 已开启", "AI enabled"),
     off: t("自动工作已停止", "Automation stopped"),
     stopTrunk: t("主干巡检已暂停", "Mainline paused"),
@@ -984,7 +990,7 @@ function row(r) {
           controls,
           "p",
           t(
-            "续接需到「AI 设置」确认，并选无其他跟进的专用任务。移标不代表批准。请在该任务插件中启用巡检并设为失败停止。",
+            "续接需到「设置」高级里确认额度，并选无其他跟进的专用任务。移标不代表批准。请在该任务插件中启用巡检并设为失败停止。",
             "Enable AI under AI setup. Use a dedicated task without other watchers. Removal is not approval. Select Radar with stop-on-failure in that task.",
           ),
         );
@@ -1017,8 +1023,9 @@ function row(r) {
   btn(del, t("确认移除", "Confirm removal"), () => update("remove", { n }));
 }
 
-function jumpTab(key) {
+function jumpTab(key, openAdv = false) {
   editing = false;
+  advOpen = openAdv;
   viewedSource = viewedAcpModel = undefined;
   tab = key;
   page = 1;
@@ -1196,20 +1203,25 @@ function taskSummary(root, d) {
     : p.rulesOnly
       ? t("仅规则筛查 · 0 token", "Rules only · 0 tokens")
       : t("关闭", "Off");
-  const wake = p.auto && (p.source !== "antigravity" || p.acpWakes);
+  const m = d.mine;
+  const rg = d.routeGuard || {};
   const box = el(root, "section", null, "overview");
   if (tab === 3) box.id = "activeState";
   for (const [title, state, on] of [
-    [t("主干找 Bug（可选）", "Find bugs (optional)"), mode, active || p.rulesOnly],
+    [t("主干找 Bug", "Find bugs"), mode, active || p.rulesOnly],
     [
-      t("巡检直接唤醒", "Direct wake"),
-      wake
-        ? t("仅无 GitHub 跟进时", "When no GitHub follow-up")
-        : t(
-            "关闭（交给 GitHub / 智能路由）",
-            "Off (use GitHub / Smart Route)",
-          ),
-      wake,
+      t("我的 PR 自动跟进", "My PR auto-follow"),
+      m
+        ? t("开启 · 已纳入 ", "On · ") + m.observed
+        : t("关闭", "Off"),
+      !!m,
+    ],
+    [
+      t("智能路由兜底", "Smart route guard"),
+      rg.enabled && rg.routeName
+        ? rg.routeName
+        : t("关闭", "Off"),
+      !!rg.enabled,
     ],
   ]) {
     const line = el(box, "div", null, "summaryRow");
@@ -1358,45 +1370,20 @@ function acpPanel(root, d, row) {
       ),
     );
     if (!d.acpTasksSupported) el(extra, "p", label("ACP_UNSUPPORTED"), "warn");
-    const more = details(
-      extra,
-      t("可选 · 续接已绑定的 PR 任务", "Optional · Resume linked PR tasks"),
-    );
-    const opt = el(more, "label"),
-      wake = el(opt, "input");
-    wake.type = "checkbox";
-    wake.checked = !!d.prefs.acpWakes && d.prefs.acpModel === m?.id;
-    more.open = wake.checked;
-    el(
-      more,
-      "p",
-      t(
-        "只想找问题时不用打开。续接会让原任务使用额度继续工作。",
-        "Leave off for mainline checks alone. Resuming an original task uses quota.",
-      ),
-    );
-    el(
-      opt,
-      "span",
-      t(
-        "同时允许已绑定的同模型 PR 任务续接",
-        "Also resume previously linked PR tasks on this model",
-      ),
-    );
     const enable = btn(
       extra,
       editing
         ? t("确认更改主干分析", "Apply mainline changes")
         : t("确认开启 ACP 主干分析", "Enable ACP mainline analysis"),
-      () => update("acpAnalysis", { ...params(), wakes: wake.checked }),
+      () => update("acpAnalysis", { ...params(), wakes: false }),
       "primary",
     );
     enable.disabled =
       !ready || !d.acpTasksSupported || d.acpPending === "ACP_LOCK";
     if (ready)
       btn(
-        more,
-        t("仅启用同模型原任务续接", "Enable matching task wakes only"),
+        extra,
+        t("保存此模型作为兜底唤醒额度", "Use this model for fallback wakes"),
         () => update("acpWakes", params()),
       );
   }
@@ -1407,41 +1394,212 @@ function acpPanel(root, d, row) {
   reserve.oninput = draw;
   draw();
 }
+function settingsSwitches(root, d) {
+  const m = d.mine;
+  const bug = el(root, "section", null, "line");
+  el(bug, "b", t("1. 主干找 Bug（可选）", "1. Find bugs on mainline (optional)"));
+  el(
+    bug,
+    "p",
+    t(
+      "扫描 makecindy/cindy 主干近期变更找潜在回归，与你的 PR 无关。",
+      "Checks recent makecindy/cindy mainline changes for regressions. Separate from your PRs.",
+    ),
+  );
+  btn(
+    bug,
+    d.prefs.rulesOnly || (d.prefs.auto && d.prefs.trunk)
+      ? t("查看或调整主干找 Bug ›", "View or edit mainline checks ›")
+      : t("去开启主干找 Bug ›", "Configure mainline checks ›"),
+    () => jumpTab(3),
+  );
+  const a = el(root, "section", null, "line mineSettings");
+  el(
+    a,
+    "b",
+    m
+      ? t("2. 我的 PR 自动跟进（已开启）", "2. My PR auto-follow (on)")
+      : t("2. 我的 PR 自动跟进", "2. My PR auto-follow"),
+  );
+  el(
+    a,
+    "p",
+    t(
+      "挂上 awaiting-discussion 自动暂停本机 GitHub 跟进；撤标先恢复 GitHub 跟进，若超过 10 分钟无反应（或未开 GitHub 跟进）且已配额度，再兜底唤醒原任务 1 次。",
+      "Pauses local GitHub follow-ups on awaiting-discussion, resumes them on release, and falls back to waking the original task once after 10 min of silence (or if no schedule exists) when quota is configured.",
+    ),
+  );
+  if (m) {
+    el(
+      a,
+      "p",
+      t("已纳入 ", "Watching ") +
+        m.observed +
+        t(" · 待讨论 ", " · On hold ") +
+        m.held +
+        t(" · 已暂停 GitHub ", " · GH paused ") +
+        (m.pausedFollows || 0) +
+        (m.ghWatching
+          ? t(" · 等待响应 ", " · Waiting ") + m.ghWatching
+          : ""),
+      "good",
+    );
+    if (m.problem) el(a, "p", label(m.problem), "warn");
+    if (m.takeoverProblem) el(a, "p", label(m.takeoverProblem), "warn");
+  }
+  btn(
+    a,
+    m
+      ? t("关闭自动跟进", "Stop auto-follow")
+      : t("开启自动跟进", "Enable auto-follow"),
+    async () => {
+      if (m) return update("mine", { enabled: false, login: d.viewer || "x" });
+      let login = d.viewer;
+      if (!login) {
+        try {
+          login = (await request("board", { page: 1, watched: false })).viewer;
+        } catch (e) {
+          return say(label(e.message), true);
+        }
+      }
+      await update("mine", { enabled: true, login });
+    },
+    m ? "" : "primary",
+  );
+  const pausedTotal = d.pausedFollowCount || 0;
+  if (pausedTotal > 0)
+    btn(
+      a,
+      t("恢复已暂停的 GitHub 跟进 (", "Restore paused GitHub follow-ups (") +
+        pausedTotal +
+        ")",
+      () => update("restoreFollows"),
+    );
+  const rg = el(root, "section", null, "line routeGuardBox");
+  const g = d.routeGuard || {};
+  el(
+    rg,
+    "b",
+    g.enabled
+      ? t("3. 智能路由兜底（已开启）", "3. Smart route guard (on)")
+      : t("3. 智能路由兜底（可选）", "3. Smart route guard (optional)"),
+  );
+  el(
+    rg,
+    "p",
+    g.enabled && g.routeName
+      ? t("目标路由：", "Target route: ") +
+          g.routeName +
+          t(" · 已切换 ", " · Switched ") +
+          (g.switchedCount || 0) +
+          t(" 个任务", " task(s)")
+      : t(
+          "当开放 PR 的空闲专用任务原模型不可用或余量 ≤ 10% 时，自动切到你指定的 Cindy 智能路由，不覆盖已有智能路由。",
+          "Switch idle dedicated PR tasks to your chosen smart route when the pinned model is unavailable or <= 10%. Never overwrites existing smart routes.",
+        ),
+    g.enabled ? "good" : "",
+  );
+  if (g.problem) el(rg, "p", label(g.problem), "warn");
+  if (!m) {
+    el(
+      rg,
+      "p",
+      t("请先开启上方「我的 PR 自动跟进」。", "Enable My PR auto-follow above first."),
+    );
+  } else {
+    const routeArea = el(rg, "div");
+    const loadRoutes = async () => {
+      routeArea.replaceChildren();
+      let list = [];
+      try {
+        list = (await request("routes")).routes || [];
+      } catch (e) {
+        el(routeArea, "p", label(e.message), "warn");
+        return;
+      }
+      if (!list.length) {
+        el(
+          routeArea,
+          "p",
+          t(
+            "本机暂无可用自定义智能路由，可先在 Cindy 设置 → 智能路由中创建。",
+            "No local custom smart routes found. Create one in Cindy Settings → Smart Routes.",
+          ),
+        );
+        return;
+      }
+      const picker = select(
+        routeArea,
+        list.map(
+          (r) =>
+            r.name +
+            " · " +
+            r.strategy +
+            (r.subscriptionOnly ? "" : t(" · 含非纯订阅", " · mixed billing")),
+        ),
+      );
+      picker.setAttribute("aria-label", t("选择智能路由", "Select smart route"));
+      const cur = list.findIndex((r) => r.id === g.routeId);
+      if (cur >= 0) picker.selectedIndex = cur;
+      const picked = () => list[picker.selectedIndex]?.id;
+      btn(
+        routeArea,
+        g.enabled
+          ? t("切换目标路由并保持开启", "Update target route")
+          : t("开启自动切换", "Enable auto-switch"),
+        () => update("routeGuard", { enabled: true, routeId: picked() }),
+      );
+      btn(routeArea, t("立即切到所选路由", "Apply route now"), () =>
+        update("applyRoute", { routeId: picked() }),
+      );
+    };
+    if (g.enabled)
+      btn(rg, t("关闭路由托管", "Stop route guard"), () =>
+        update("routeGuard", { enabled: false }),
+      );
+    btn(
+      rg,
+      t("选择或刷新智能路由", "Pick or refresh smart route"),
+      () => loadRoutes(),
+    );
+  }
+}
 function budgetPanel(d) {
   const current = d.prefs;
   taskSummary(view, d);
-  if (current.auto) {
-    if (!editing) {
-      activeBudget(d);
-      pendingAnalysis(view, d);
-      if (current.trunk) coveragePanel(view, d);
-      btn(view, t("查看巡检记录 ›", "View check history ›"), () => jumpTab(3));
-      return;
-    }
-    btn(view, t("返回当前状态", "Back to status"), async () => {
+  settingsSwitches(view, d);
+  const adv = details(
+    view,
+    t("高级 · 兜底唤醒额度与主干 AI 模型", "Advanced · Fallback quota & AI model"),
+  );
+  adv.open = editing || advOpen;
+  adv.ontoggle = () => {
+    advOpen = adv.open;
+  };
+  if (current.auto && !editing) {
+    activeBudget(d);
+    pendingAnalysis(adv, d);
+    if (current.trunk) coveragePanel(adv, d);
+    return;
+  }
+  if (current.auto && editing) {
+    btn(adv, t("返回当前状态", "Back to status"), async () => {
       editing = false;
       view.replaceChildren();
       budgetPanel(d);
     });
   } else {
     el(
-      view,
+      adv,
       "p",
       t(
-        "AI 已关闭。保存模型只记录偏好，点启用并确认后才会使用额度。",
-        "AI off. Saving a model records a preference only. Enable and confirm to use quota.",
+        "AI 额度默认关闭。仅在主干 AI 分析或 GitHub 未响应需要兜底唤醒时使用。",
+        "AI quota is off by default. Used only for mainline AI analysis or silent-GitHub fallback wakes.",
       ),
     );
-    btn(
-      view,
-      current.rulesOnly
-        ? t("查看筛查结果 ›", "View results ›")
-        : t("不用 AI 也能找问题 ›", "Find bugs without AI ›"),
-      () => jumpTab(3),
-    );
   }
-  pendingAnalysis(view, d);
-  const box = el(view, "article");
+  pendingAnalysis(adv, d);
+  const box = el(adv, "article");
   box.id = "configuration";
   el(
     box,
@@ -1566,7 +1724,7 @@ function budgetPanel(d) {
           content,
           "p",
           t(
-            "该来源暂不能自动分级。可在「找问题」开启零 token 规则筛查。",
+            "该来源暂不能自动分级。可在「主干找 Bug」开启零 token 规则筛查。",
             "No verified decision model. Rule checks remain available under Find bugs.",
           ),
         );
@@ -1668,8 +1826,8 @@ async function refresh() {
   $("heading").textContent = [
     t("我的开放 PR", "My open PRs"),
     t("已关注", "Watching"),
-    t("巡检的 AI 设置", "Radar AI setup"),
-    t("检查主干代码", "Check mainline"),
+    t("设置", "Settings"),
+    t("主干找 Bug", "Find bugs"),
   ][tab];
   const d = await request(tab >= 2 ? "options" : "board", {
     page,
@@ -1749,179 +1907,20 @@ async function refresh() {
       "warn",
     );
   if (tab === 0 && !d.mismatch) {
-    const a = el(view, "section", null, "line mineSettings");
+    const strip = el(view, "div", null, "line mineStrip");
     const m = d.mine;
     el(
-      a,
-      "b",
+      strip,
+      "span",
       m
-        ? t("自动观察已开启", "Auto-watch on")
-        : t("我的 PR 自动跟进", "Auto-follow my PRs"),
+        ? t("自动跟进中 · 待讨论 ", "Auto-follow on · Hold ") +
+            m.held +
+            t(" · 已暂停 GitHub ", " · GH paused ") +
+            (m.pausedFollows || 0)
+        : t("自动跟进未开启", "Auto-follow off"),
+      m ? "good" : "",
     );
-    if (m) {
-      el(
-        a,
-        "p",
-        t("已纳入 ", "Watching ") +
-          m.observed +
-          t(" · 待讨论 ", " · On hold ") +
-          m.held +
-          t(" · 待续接 ", " · Pending ") +
-          m.pending,
-      );
-      if (m.problem) el(a, "p", label(m.problem), "warn");
-      if (!m.wakesAllowed)
-        el(
-          a,
-          "p",
-          t(
-            "仅观察。请在 AI 设置允许任务续接。",
-            "Watch only. Allow task wakes in AI setup.",
-          ),
-          "warn",
-        );
-    }
-    el(
-      a,
-      "p",
-      t(
-        "自动观察现在和新开的 PR。移标后有唯一关联的专用任务就继续跟进。已有其他跟进、额度不足或不明时不唤醒。",
-        "Watch current and future PRs. Resume the unique linked dedicated task after hold removal. Skip competing follow-ups and unavailable or low quota.",
-      ),
-    );
-    btn(
-      a,
-      m
-        ? t("关闭自动观察", "Stop auto-watch")
-        : t("开启自动跟进", "Enable auto-follow"),
-      () => update("mine", { enabled: !m, login: d.viewer }),
-      m ? "" : "primary",
-    );
-    if (m) {
-      el(
-        a,
-        "p",
-        m.takeover
-          ? t(
-              "接管中 · 挂上 awaiting-discussion 自动暂停本机 GitHub 跟进，撤标后自动恢复（已暂停 ",
-              "Takeover on · pauses local GitHub follow-up on hold and resumes on release (",
-            ) +
-              m.pausedFollows +
-              t(" 条）", " paused)")
-          : t(
-              "可选：遇到 awaiting-discussion 时自动暂停对应的本机 GitHub 跟进，撤标且仍开放后自动恢复交回 GitHub。",
-              "Optional: pause matching local GitHub follow-ups on awaiting-discussion and resume them once the label is removed.",
-            ),
-        m.takeover ? "good" : "",
-      );
-      if (m.takeoverProblem) el(a, "p", label(m.takeoverProblem), "warn");
-      btn(
-        a,
-        m.takeover
-          ? t("关闭接管", "Stop takeover")
-          : t(
-              "等待讨论时自动暂停 GitHub 跟进",
-              "Auto-pause GitHub follow-up on hold",
-            ),
-        () => update("takeover", { enabled: !m.takeover }),
-      );
-    }
-    const pausedTotal = d.pausedFollowCount || 0;
-    if (pausedTotal > 0)
-      btn(
-        a,
-        t("恢复已暂停的 GitHub 跟进 (", "Restore paused GitHub follow-ups (") +
-          pausedTotal +
-          ")",
-        () => update("restoreFollows"),
-      );
-    if (m) {
-      const rg = el(view, "section", null, "line routeGuardBox");
-      const g = d.routeGuard || {};
-      el(
-        rg,
-        "b",
-        g.enabled
-          ? t("智能路由托管已开启", "Smart route guard on")
-          : t("智能路由托管（可选）", "Smart route guard (optional)"),
-      );
-      el(
-        rg,
-        "p",
-        g.enabled && g.routeName
-          ? t("目标路由：", "Target route: ") +
-              g.routeName +
-              t(" · 已切换 ", " · Switched ") +
-              (g.switchedCount || 0) +
-              t(" 个任务", " task(s)")
-          : t(
-              "监测开放 PR 的空闲专用任务；原模型不可用或余量 ≤ 10% 时，自动切到你指定的 Cindy 智能路由，不覆盖已有智能路由。",
-              "Watch idle dedicated PR tasks and switch them to your chosen smart route when the pinned model is unavailable or <= 10%. Never overwrites existing smart routes.",
-            ),
-        g.enabled ? "good" : "",
-      );
-      if (g.problem) el(rg, "p", label(g.problem), "warn");
-      const routeArea = el(rg, "div");
-      const loadRoutes = async () => {
-        routeArea.replaceChildren();
-        let list = [];
-        try {
-          list = (await request("routes")).routes || [];
-        } catch (e) {
-          el(routeArea, "p", label(e.message), "warn");
-          return;
-        }
-        if (!list.length) {
-          el(
-            routeArea,
-            "p",
-            t(
-              "本机暂无可用自定义智能路由，可先在 Cindy 设置 → 智能路由中创建。",
-              "No local custom smart routes found. Create one in Cindy Settings → Smart Routes.",
-            ),
-          );
-          return;
-        }
-        const picker = select(
-          routeArea,
-          list.map(
-            (r) =>
-              r.name +
-              " · " +
-              r.strategy +
-              (r.subscriptionOnly ? "" : t(" · 含非纯订阅", " · mixed billing")),
-          ),
-        );
-        picker.setAttribute(
-          "aria-label",
-          t("选择智能路由", "Select smart route"),
-        );
-        const cur = list.findIndex((r) => r.id === g.routeId);
-        if (cur >= 0) picker.selectedIndex = cur;
-        const picked = () => list[picker.selectedIndex]?.id;
-        btn(
-          routeArea,
-          g.enabled
-            ? t("切换目标路由并保持开启", "Update target route")
-            : t("开启自动切换", "Enable auto-switch"),
-          () => update("routeGuard", { enabled: true, routeId: picked() }),
-        );
-        btn(
-          routeArea,
-          t("立即切到所选路由", "Apply route now"),
-          () => update("applyRoute", { routeId: picked() }),
-        );
-      };
-      if (g.enabled)
-        btn(rg, t("关闭路由托管", "Stop route guard"), () =>
-          update("routeGuard", { enabled: false }),
-        );
-      btn(
-        rg,
-        t("选择或刷新智能路由", "Pick or refresh smart route"),
-        () => loadRoutes(),
-      );
-    }
+    btn(strip, t("去设置 ›", "Settings ›"), () => jumpTab(2));
   }
   if (!d.rows.length)
     el(
@@ -1977,7 +1976,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.8.0");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.0");
   el(
     help,
     "p",
@@ -2061,7 +2060,7 @@ function mainline(d) {
     active
       ? t("查看模型和额度 ›", "View model & quota ›")
       : t("可选 · 设置 AI 分析 ›", "Optional AI setup ›"),
-    () => jumpTab(2),
+    () => jumpTab(2, true),
   );
   if (active || d.prefs.rulesOnly) {
     el(box, "p", runningState(d));
