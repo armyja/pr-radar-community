@@ -52,6 +52,19 @@ const names = {
   ],
   PAUSED: ["已手动暂停", "Manually paused"],
   UNWATCHED: ["尚未关注，仅查看状态", "Not watched. View only."],
+  AUTO_WAIT: [
+    "自动观察中，移标时匹配原任务",
+    "Auto-watch on. Match original task when hold lifts.",
+  ],
+  MATCHING: ["正在核对原任务和余量", "Checking original task and quota"],
+  MINE_CAP: [
+    "部分 PR 未纳入，最多保存 48 条。可移除已结束的关注。",
+    "Partial coverage. Up to 48 tracks. Remove finished watches.",
+  ],
+  NO_TARGET: [
+    "移标时没有可用关联任务，本次仅提醒",
+    "No active task at release. Notification only.",
+  ],
   NOTIFY: ["仅提醒，不唤醒任务", "Notify only. No task wake."],
   UNCHANGED_PR: ["还没有新变化", "No new changes"],
   SKIP_EVENT: ["已跳过本次，继续观察", "Skipped. Monitoring continues."],
@@ -165,7 +178,10 @@ const names = {
     "GitHub 账号已变化，已停用原账号的自动处理。请切回原账号。",
     "Account changed. Switch back to resume.",
   ],
-  CAP: ["已关注或已达到 24 条上限", "Already followed or at the 24 PR limit"],
+  CAP: [
+    "已关注或达到上限（手动 24 条，共 48 条）",
+    "Already followed or at limit (24 manual, 48 total)",
+  ],
   STALE: ["已暂停或提交发生变化，请刷新", "Paused or head changed. Refresh."],
   NUMBER: ["请输入有效 PR 编号", "Enter a valid PR number"],
   TIMEOUT: [
@@ -338,6 +354,12 @@ function focusReceipt(op) {
 }
 async function update(op, data = {}) {
   const feedback = {
+    mine: data.enabled
+      ? t("已自动观察我的 PR", "Auto-watch enabled")
+      : t(
+          "已关闭自动观察，保留手动设置",
+          "Auto-watch off. Manual settings kept.",
+        ),
     rulesOnly: t("规则筛查已开启 · 0 token", "Rule checks enabled · 0 tokens"),
     acpAnalysis: t("ACP 主干分析已开启", "ACP mainline analysis enabled"),
     acpWakes: t("已允许续接已绑定任务", "Linked task wakes enabled"),
@@ -705,6 +727,7 @@ function row(r) {
   const tags = el(a, "div", null, "tags"),
     tag = (x, c) => el(tags, "span", x, c);
   if (closed) tag(label(r.state));
+  else if (i?.fromMine) tag(t("自动观察", "Auto-watch"), "good");
   if (i?.manual) tag(t("手动暂停", "Paused"), "warn");
   if (r.held) tag(label("HOLD"), "warn");
   if (r.uncertain || r.partial) tag(t("数据不全", "Partial"), "warn");
@@ -817,6 +840,23 @@ function row(r) {
           label(i.progress.kind),
         "oldProgress",
       );
+    if (i.fromMine && !i.bound) {
+      el(
+        manage,
+        "p",
+        i.manual
+          ? t("手动暂停", "Paused")
+          : !budgetOn
+            ? label("QUOTA_OFF")
+            : i.pending
+              ? label("MATCHING")
+              : label("AUTO_WAIT"),
+        "oldProgress",
+      );
+      btn(manage, t("改为仅提醒", "Switch to notify only"), () =>
+        update("unbind", { n }),
+      );
+    }
     if (i.bound) {
       el(
         manage,
@@ -843,15 +883,24 @@ function row(r) {
       );
     }
     if (!i.manual) {
-      const modes = ["notify", "once", "continuous", "confirm"];
+      const modes = i.fromMine
+        ? ["AUTO_WAIT", "notify", "once", "continuous", "confirm"]
+        : ["notify", "once", "continuous", "confirm"];
       const x = select(manage, modes.map(label));
       x.setAttribute("aria-label", t("移标后", "After release") + " #" + n);
-      x.selectedIndex = Math.max(0, modes.indexOf(i.mode));
+      x.selectedIndex = i.fromMine ? 0 : Math.max(0, modes.indexOf(i.mode));
       const controls = el(manage, "div");
       const show = () => {
         controls.replaceChildren();
         const mode = modes[x.selectedIndex];
+        if (mode === "AUTO_WAIT") return;
         if (mode === "notify") {
+          if (i.fromMine || i.bound) {
+            btn(controls, t("确认仅提醒", "Confirm notifications only"), () =>
+              update("unbind", { n }),
+            );
+            return;
+          }
           if (!i.bound)
             el(
               controls,
@@ -1586,7 +1635,8 @@ async function refresh() {
         ? t("主干规则筛查中", "Rule checks on")
         : t("仅观察", "Monitor only")) +
     (d.lastIssue ? " · " + label(d.lastIssue) : "");
-  budgetOn = !!d.prefs.auto;
+  budgetOn =
+    !!d.prefs.auto && (d.prefs.source !== "antigravity" || d.prefs.acpWakes);
   if (tab === 3) return mainline(d);
   if (tab === 2) return budgetPanel(d);
   if (d.mismatch) say(label("ACCOUNT"), true);
@@ -1640,6 +1690,56 @@ async function refresh() {
       ),
       "warn",
     );
+  if (tab === 0 && !d.mismatch) {
+    const a = el(view, "section", null, "line mineSettings");
+    const m = d.mine;
+    el(
+      a,
+      "b",
+      m
+        ? t("自动观察已开启", "Auto-watch on")
+        : t("我的 PR 自动跟进", "Auto-follow my PRs"),
+    );
+    if (m) {
+      el(
+        a,
+        "p",
+        t("已纳入 ", "Watching ") +
+          m.observed +
+          t(" · 待讨论 ", " · On hold ") +
+          m.held +
+          t(" · 待续接 ", " · Pending ") +
+          m.pending,
+      );
+      if (m.problem) el(a, "p", label(m.problem), "warn");
+      if (!m.wakesAllowed)
+        el(
+          a,
+          "p",
+          t(
+            "仅观察。请在 AI 设置允许任务续接。",
+            "Watch only. Allow task wakes in AI setup.",
+          ),
+          "warn",
+        );
+    }
+    el(
+      a,
+      "p",
+      t(
+        "自动观察现在和新开的 PR。移标后有唯一关联的专用任务就继续跟进。已有其他跟进、额度不足或不明时不唤醒。",
+        "Watch current and future PRs. Resume the unique linked dedicated task after hold removal. Skip competing follow-ups and unavailable or low quota.",
+      ),
+    );
+    btn(
+      a,
+      m
+        ? t("关闭自动观察", "Stop auto-watch")
+        : t("开启自动跟进", "Enable auto-follow"),
+      () => update("mine", { enabled: !m, login: d.viewer }),
+      m ? "" : "primary",
+    );
+  }
   if (!d.rows.length)
     el(
       view,
@@ -1694,7 +1794,7 @@ async function init() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.5.0");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.6.0");
   el(
     help,
     "p",

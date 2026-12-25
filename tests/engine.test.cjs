@@ -64,6 +64,14 @@ function rig() {
   };
   const host = async (service, name, args) => {
     r.calls.push(name);
+    if (name === "get_session_quota" && r.noNativeMeter)
+      return {
+        content: [
+          { text: JSON.stringify({ ok: true, status: "unavailable" }) },
+        ],
+      };
+    if (name === "manage_session_prs" && r.refs)
+      return { content: [{ text: JSON.stringify(r.refs(args.session_id)) }] };
     if (name === "find_pr_sessions" && r.lookup)
       return { content: [{ text: JSON.stringify(r.lookup(args)) }] };
     route.model = r.taskModel || "model";
@@ -147,6 +155,7 @@ function rig() {
     };
     if (name === "inspect" && args.agentKind === "acp" && r.acp) {
       r.acpReads = (r.acpReads || []).concat([args.modelId]);
+      if (args.sessionId) r.inspectedSession = args.sessionId;
       table.inspect = {
         connected: true,
         topology: "local",
@@ -156,6 +165,11 @@ function rig() {
         ...r.acp[args.modelId],
       };
     }
+    if (r.monitor)
+      table.list_tasks.tasks.push({
+        id: "overview",
+        following: r.monitorFollowing,
+      });
     if (name === "send_to_session") {
       assert.equal(args.target_session_id, "original");
       assert.ok(r.kv.radar.items[7].consumed);
@@ -2330,4 +2344,319 @@ test("pending changes survive quota and busy gates, competing watchers never rec
   await r.run("resume");
   await r.poll();
   assert.equal((await queryRoute(r)).acts.length, 0);
+});
+
+// Automatic monitoring. All GraphQL, scheduler state, task reads and sends are simulated.
+function mineGraph(r) {
+  r.graph = (q) => {
+    const rows = r.mineRows || [r.pr];
+    return {
+      viewer: { id: r.viewer, login: "x" },
+      mine: {
+        issueCount: rows.length,
+        nodes: rows.map((p) => ({
+          ...p,
+          repository: { nameWithOwner: "makecindy/cindy" },
+          commits: null,
+        })),
+      },
+      repository: {
+        p7: q.includes("latestOpinionatedReviews")
+          ? r.pr
+          : { ...r.pr, commits: null },
+      },
+      search: { nodes: [] },
+    };
+  };
+  return r;
+}
+async function myPR(r = rig(), source = "codex") {
+  mineGraph(r);
+  if (source === "codex")
+    await r.run("prefs", {
+      model: (await r.ctx.models())[0],
+      reserve: 40,
+      limit: 10,
+    });
+  if (source === "acp") {
+    acpRig(r);
+    Object.assign(r, {
+      engine: "acp",
+      route: agyProvider,
+      taskModel: "model-x",
+    });
+    await r.run("acpWakes", {
+      source: "antigravity",
+      acpModel: "model-x",
+      limit: 10,
+      reserve: 40,
+      configRev: (await r.run("status")).configRev,
+    });
+  }
+  await r.run("mine", { enabled: true, login: "x" });
+  return r;
+}
+test("auto-watch needs no individual follow, waits for label removal, follows same task through changes and stops at merge", async () => {
+  const r = await myPR();
+  assert.equal(r.item().fromMine, true);
+  assert.equal(r.item().held, true);
+  assert.equal(r.item().bind, undefined);
+  await r.poll();
+  assert.equal(r.sent.length, 0);
+  assert.ok(!r.calls.includes("find_pr_sessions"));
+  r.boot();
+  r.pr = fixture(2, false);
+  await r.poll();
+  assert.equal(r.sent.length, 1, r.item().problem);
+  assert.equal(r.item().bind.id, "original");
+  r.boot();
+  r.advance();
+  await r.poll();
+  assert.equal(r.sent.length, 1);
+  commit(r, "c");
+  await r.poll();
+  assert.equal(r.sent.length, 2);
+  assert.match(r.sent[1].message, /HEAD/);
+  r.pr = fixture(3, true);
+  await r.poll();
+  r.advance();
+  r.pr = fixture(2, false);
+  await r.poll();
+  assert.equal(r.sent.length, 2);
+  r.pr = fixture(4, false);
+  await r.poll();
+  assert.equal(r.sent.length, 3);
+  r.mineRows = [];
+  r.pr = fixture(5, false, { state: "MERGED" });
+  await r.poll();
+  assert.equal(r.item().done, "MERGED");
+  assert.equal(r.item().bind, undefined);
+  await r.poll();
+  assert.equal(r.sent.length, 3);
+  assert.equal(r.decisions.length, 0);
+});
+test("auto-watch uses owner and repo, no replay, no backfill on enable or repeated request, detects new held PR after restart", async () => {
+  const r = mineGraph(rig());
+  const call = (login) =>
+    r.ctx.tool({
+      tool: "auto_follow_mine",
+      callId: "mock",
+      args: { login, enabled: true },
+    });
+  await assert.rejects(call("foreign"), /ACCOUNT/);
+  r.cancel = true;
+  await assert.rejects(r.run("mine", { enabled: true, login: "x" }), /CANCEL/);
+  r.cancel = false;
+  r.mineRows = [fixture(1, true, { author: { login: "other" } })];
+  await assert.rejects(call("x"), /SCOPE/);
+  r.mineRows = [];
+  assert.equal((await call("x")).mine.observed, 0);
+  r.boot();
+  r.mineRows = undefined;
+  await r.poll();
+  assert.equal((await r.run("status")).mine.held, 1);
+  r.pr = fixture(2, false);
+  await r.poll();
+  assert.equal(r.sent.length, 0);
+  assert.equal(r.item().progress.kind, "REMOVED");
+  r.viewer = "other";
+  await r.poll();
+  assert.equal(r.kv.radar.mine.problem, "ACCOUNT");
+  const a = rig();
+  a.pr = fixture(2, false);
+  await myPR(a);
+  await a.run("mine", { enabled: true, login: "x" });
+  await a.poll();
+  assert.equal(a.item().pending, undefined);
+  assert.equal(a.sent.length, 0);
+});
+test("auto-watch refuses competing GitHub follow, ambiguous, missing or multi-PR target and wrong source", async () => {
+  for (const [opts, reason] of [
+    [{ following: true }, "COMPETING"],
+    [{ multi: true }, "EXCLUSIVE"],
+    [{ detach: true }, "NO_TARGET"],
+    [{ route: "other" }, "SOURCE"],
+    [
+      {
+        lookup: () => ({
+          sessions: ["one", "two"].map((session_id) => ({
+            session_id,
+            status: "active",
+          })),
+        }),
+      },
+      "COMPETING",
+    ],
+  ]) {
+    const r = await myPR();
+    Object.assign(r, opts);
+    r.pr = fixture(2, false);
+    await r.poll();
+    assert.equal(r.item().problem, reason);
+    assert.equal(r.item().bind, undefined);
+    assert.equal(r.kv.radar.ledger.length, 0);
+    assert.equal(r.sent.length, 0);
+    assert.equal(r.ctx.hook(await r.ctx.load(), "original"), "allow");
+    if (opts.following) {
+      r.following = false;
+      await r.poll();
+      assert.equal(r.sent.length, 0);
+    }
+  }
+});
+test("auto-watch pins candidate while busy, waits for fresh ACP quota and rechecks before send", async () => {
+  const r = await myPR(rig(), "acp");
+  r.pr = fixture(2, false);
+  r.section = "working";
+  await r.poll();
+  assert.equal(r.item().problem, "BUSY");
+  assert.equal(r.item().candidate, "original");
+  r.boot();
+  r.section = "inbox";
+  r.age = 190000;
+  await r.poll();
+  assert.equal(r.item().problem, "QUOTA");
+  assert.equal(r.item().bind, undefined);
+  r.age = 0;
+  r.acp["model-x"].quota.updatedAt = r.clock - 190000;
+  await r.poll();
+  assert.equal(r.sent.length, 0);
+  r.acp["model-x"].quota.updatedAt = r.clock;
+  await r.poll();
+  assert.equal(r.sent.length, 1, r.item().problem);
+  const b = await myPR();
+  b.pr = fixture(2, false);
+  b.phase = "working";
+  await b.poll();
+  b.lookup = () => ({
+    sessions: [{ session_id: "changed", status: "active" }],
+  });
+  await b.poll();
+  assert.equal(b.item().problem, "LINK");
+  assert.equal(b.sent.length, 0);
+});
+test("auto-watch preserves manual controls and excludes removed numbers across restarts", async () => {
+  for (const op of ["pause", "remove", "unbind", "off", "mine"]) {
+    const r = await myPR();
+    r.remaining = 2;
+    r.pr = fixture(2, false);
+    await r.poll();
+    assert.ok(r.item().pending);
+    await r.run(op, { enabled: false, login: "x" });
+    r.remaining = 90;
+    r.boot();
+    await r.poll();
+    assert.equal(r.sent.length, 0, op);
+    if (op === "remove" || op === "mine") assert.equal(r.item(), undefined);
+    if (op === "pause") assert.equal(r.item().manual, true);
+    if (op === "unbind") assert.equal(r.item().mode, "notify");
+  }
+  const a = rig();
+  await a.run("watch");
+  await a.run("pause");
+  await myPR(a);
+  assert.equal(a.item().manual, true);
+  assert.equal(a.item().fromMine, undefined);
+});
+test("auto-watch never resends unknown delivery or acts after a label returns during final check", async () => {
+  const r = await myPR();
+  r.pr = fixture(2, false);
+  r.lost = true;
+  await r.poll();
+  r.boot();
+  r.advance();
+  await r.poll();
+  assert.equal(r.sent.length, 1);
+  assert.ok(r.item().locked);
+  const b = await myPR();
+  b.pr = fixture(2, false);
+  const g = b.graph;
+  let n = 0;
+  b.graph = (q) => {
+    if (q.includes("latestOpinionatedReviews") && ++n === 2)
+      b.pr = fixture(3, true);
+    return g(q);
+  };
+  await b.poll();
+  assert.equal(b.sent.length, 0);
+  assert.equal(b.item().held, true);
+  assert.equal(b.item().bind, undefined);
+});
+
+test("ACP plugin engine with no native session window needs fresh session-scoped model quota, never a generic fallback", async () => {
+  for (const problem of ["stale", "missing", "paid", "wrongModel", "ok"]) {
+    const r = await myPR(rig(), "acp");
+    r.noNativeMeter = true;
+    r.pr = fixture(2, false);
+    const m = r.acp["model-x"];
+    if (problem === "stale") m.quota.updatedAt -= 181000;
+    if (problem === "missing") delete m.quota;
+    if (problem === "paid") m.billingMode = "metered";
+    if (problem === "wrongModel") r.taskModel = "model-y";
+    await r.poll();
+    assert.equal(r.sent.length, problem === "ok" ? 1 : 0, problem);
+    if (problem !== "wrongModel") assert.equal(r.inspectedSession, "original");
+  }
+});
+test("one dedicated task plus incidental multi-PR conversation resolves safely, no interference or dual dispatch", async () => {
+  for (const variant of [
+    "incidental",
+    "following",
+    "dedicated",
+    "pinned",
+    "truncated",
+  ]) {
+    const r = await myPR();
+    r.pr = fixture(2, false);
+    r.monitor = true;
+    r.monitorFollowing = variant === "following";
+    r.lookup = () => ({
+      sessions: ["overview", "original"].map((session_id) => ({
+        session_id,
+        title: session_id,
+        status: "active",
+      })),
+      next_cursor: variant === "truncated" ? "more" : undefined,
+    });
+    r.refs = (session_id) => ({
+      session_id,
+      has_more: false,
+      associations: (session_id === "overview" && variant !== "dedicated"
+        ? [7, 8]
+        : [7]
+      ).map((prNumber) => ({
+        removedAt: null,
+        prNumber,
+        owner: "makecindy",
+        repo: "cindy",
+        associationOrigin: session_id === "overview" ? "message" : "card",
+        pinned: variant === "pinned",
+      })),
+    });
+    await r.poll();
+    assert.equal(r.sent.length, variant === "incidental" ? 1 : 0, variant);
+    assert.equal(r.ctx.hook(await r.ctx.load(), "overview"), "allow");
+    assert.equal(
+      r.ctx.hook(await r.ctx.load(), "original", { providerId: "other" }),
+      "allow",
+    );
+  }
+});
+test("auto-watch handles a long-lived hold beyond timeline and real new PR discovery without retroactive wakes", async () => {
+  const r = rig();
+  r.mineRows = [];
+  await myPR(r);
+  r.mineRows = undefined;
+  r.pr = fixture(1, true, { timelineItems: { nodes: [] } });
+  await r.poll();
+  assert.equal(r.item().held, true);
+  r.pr = fixture(2, false);
+  await r.poll();
+  assert.equal(r.sent.length, 1);
+  const b = rig();
+  b.pr = fixture(3, false);
+  b.pr.timelineItems.nodes.unshift(fixture(2, true).timelineItems.nodes[0]);
+  await myPR(b);
+  await b.poll();
+  assert.equal(b.sent.length, 0);
 });

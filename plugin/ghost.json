@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -179,10 +179,30 @@
         },
         "required": ["revision", "provider", "model"]
       }
+    },
+    {
+      "name": "auto_follow_mine",
+      "description": "仅按用户明确要求，开启或关闭当前 GitHub 账号在 makecindy/cindy 的本人 PR 自动观察。开启后移标和后续实质变化可按已确认额度唤醒唯一关联的专用任务，不新建任务，不改其他跟进。先用 pr_board 核实 login。",
+      "approval": "each-call",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "是否自动观察本人开放 PR 并在移标后跟进"
+          },
+          "login": {
+            "type": "string",
+            "description": "pr_board 返回的当前 GitHub viewer 登录名"
+          }
+        },
+        "required": ["enabled", "login"]
+      }
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "从 1.1.0 升级需确认新增权限。查看任务用于打开已有的关联任务，操作任务用于单独启用的反重力 ACP 分析，可创建或复用专用任务。升级保留原配置，不会自动开启新功能。\n看板优先展示无需等待讨论的 PR，跨页统计待讨论总数。点「核对跟进」可一次查看提交、CI、人审、讨论和暂缓原因。新增「逐次确认」，移标或后续有实质变化时可选择续接原任务或跳过。\n「找问题」与「AI 设置」分开显示，开启后就地反馈。可独立使用不消耗模型额度的规则筛查，按模型查看反重力余量，或另行确认深度巡检和行为对照。额度无法核实时不自动使用模型。",
+  "releaseNotes": "在「我的 PR」一次开启自动观察，涵盖当前和新开的本人 PR。移除等待讨论标签后，自动匹配唯一关联的专用任务，按原有额度限制继续跟进。已有其他跟进时不会重复发送。保留单条暂停和手动设置。升级默认关闭。",
   "mcpApps": {
     "host": {
       "settings": [

@@ -168,11 +168,7 @@ function disarm(s) {
   s.prefs.acpAnalysis = false;
   s.prefs.acpWakes = false;
   s.prefs.auto = s.prefs.enabled = s.prefs.trunk = false;
-  for (const i of items(s)) {
-    delete i.pending;
-    delete i.cycle;
-    delete i.baseline;
-  }
+  for (const i of items(s)) resetCycle(i);
 }
 async function save(s) {
   const root = await storeRead();
@@ -527,13 +523,122 @@ async function exact(s, nums, brief = false, callId) {
   owner(s, d);
   return {
     viewer: d.viewer,
-    rows: nums.map((n) => readPR(d.repository["p" + n])),
+    rows: nums.map((n) => {
+      const raw = d.repository["p" + n];
+      ok(raw?.number === n, "SCOPE");
+      if (s.items[n]?.fromMine)
+        ok(d.viewer.login && raw.author?.login === d.viewer.login, "SCOPE");
+      return readPR(raw);
+    }),
   };
 }
 function items(s) {
   return Object.values(s.items);
 }
 const active = (s) => items(s).filter((i) => !i.done);
+// Search discovers new numbers. Never infer a release, closure or permission
+// from a missing search result. All sends require fresh repository reads.
+const mineLimit = 48;
+const canWake = (s) =>
+  !!(s.prefs.auto && (s.prefs.source !== "antigravity" || s.prefs.acpWakes));
+function mineStatus(s) {
+  if (!s.mine) return null;
+  const rows = active(s).filter((i) => i.fromMine);
+  return {
+    ...s.mine,
+    observed: rows.length,
+    held: rows.filter((i) => i.held).length,
+    paused: rows.filter((i) => i.manual).length,
+    pending: rows.filter((i) => i.pending).length,
+    bound: rows.filter((i) => i.bind).length,
+    wakesAllowed: canWake(s),
+  };
+}
+async function syncMine(s, callId, login) {
+  const d = await gql(
+    "mine:search(type:ISSUE,first:50,query:" +
+      JSON.stringify(openQuery + " sort:created-desc") +
+      "){issueCount nodes{... on PullRequest{repository{nameWithOwner} " +
+      light +
+      "}}}",
+    callId,
+  );
+  owner(s, d);
+  ok(d.viewer.login && (!login || login === d.viewer.login), "ACCOUNT");
+  const { nodes, issueCount } = d.mine || {};
+  ok(
+    Array.isArray(nodes) &&
+      Number.isSafeInteger(issueCount) &&
+      issueCount >= nodes.length,
+    "INCOMPLETE",
+  );
+  const seen = new Set();
+  const rows = nodes.map((raw) => {
+    ok(
+      raw?.repository?.nameWithOwner?.toLowerCase() === REPO &&
+        raw.author?.login === d.viewer.login &&
+        raw.state === "OPEN" &&
+        !seen.has(raw.number),
+      "SCOPE",
+    );
+    seen.add(raw.number);
+    return readPR(raw);
+  });
+  s.owner = d.viewer.id;
+  let problem = issueCount > nodes.length ? "MINE_CAP" : null;
+  for (const j of items(s))
+    if (
+      j.fromMine &&
+      j.done &&
+      !j.locked &&
+      !j.manual &&
+      !j.proof &&
+      !seen.has(j.n)
+    )
+      delete s.items[j.n];
+  for (const p of rows) {
+    if (s.items[p.n] || s.excluded?.includes(p.n)) continue;
+    if (items(s).length >= mineLimit) {
+      problem = "MINE_CAP";
+      break;
+    }
+    const j = (s.items[p.n] = {
+      n: p.n,
+      fromMine: true,
+      mode: "continuous",
+      boundAt: s.mine.since,
+    });
+    observe(s, j, p);
+  }
+  Object.assign(s.mine, { at: now(), total: issueCount, problem });
+}
+async function toggleMine(s, { enabled, login }, callId) {
+  ok(
+    typeof enabled === "boolean" &&
+      typeof login === "string" &&
+      login.length > 0 &&
+      login.length <= 128,
+    "ACCOUNT",
+  );
+  if (enabled) {
+    s.mine ||= { since: now() };
+    await syncMine(s, callId, login);
+  } else {
+    // A local stop must work even offline. Keep explicit selections and receipts.
+    delete s.mine;
+    for (const i of items(s))
+      if (i.fromMine) {
+        resetCycle(i);
+        delete i.bind;
+        if (i.manual || i.locked || i.finding || i.proof) {
+          delete i.fromMine;
+          i.mode = "notify";
+        } else delete s.items[i.n];
+      }
+  }
+  await save(s);
+  return { enabled: !!s.mine, mine: mineStatus(s) };
+}
 function priority(p) {
   if (p?.state !== "OPEN") return 3;
   if (p.labels?.nodes?.some((l) => holding(l?.name))) return 2;
@@ -672,6 +777,7 @@ async function badge(s) {
 }
 // Authoritative GitHub snapshots drive a cycle. Cached host events alone cannot release it.
 function resetCycle(i) {
+  delete i.candidate;
   delete i.pending;
   delete i.cycle;
   delete i.baseline;
@@ -697,6 +803,7 @@ function observe(s, i, p) {
     i.problem = "STALE";
     return false;
   }
+  const eligible = i.bind || (i.fromMine && s.mine);
   const initial = !i.updated,
     prior = i.held,
     oldHead = i.head,
@@ -735,6 +842,12 @@ function observe(s, i, p) {
     resetCycle(i);
     i.holdAt = p.when;
     i.hold = p.edge === "LabeledEvent" ? p.event : null;
+    // A long-lived hold can have fallen off the last 12 label events.
+    // A witnessed label still needs a *newer* verified removal on the PR.
+    if (i.fromMine && !i.hold && !p.event) {
+      i.hold = "witness";
+      i.holdAt = p.updated;
+    }
     if (!i.locked) delete i.problem;
   } else {
     if (p.edge === "LabeledEvent") {
@@ -744,8 +857,9 @@ function observe(s, i, p) {
     }
     i.held = false;
     const missed =
+      (!initial || (i.fromMine && s.mine?.at)) &&
       !prior &&
-      i.bind &&
+      eligible &&
       p.event !== oldEdge &&
       p.pair?.id &&
       p.pair.when > Math.max(i.boundAt || 0, i.when || 0);
@@ -754,7 +868,11 @@ function observe(s, i, p) {
       i.holdAt = p.pair.when;
     }
     const release =
-      p.edge === "UnlabeledEvent" && p.event && p.when && p.when >= i.holdAt;
+      p.edge === "UnlabeledEvent" &&
+      p.event &&
+      p.when &&
+      p.when >= i.holdAt &&
+      (i.hold !== "witness" || p.when > i.holdAt);
     if (i.cycle && p.event && p.event !== i.cycle) resetCycle(i);
     if (
       (prior || missed) &&
@@ -763,11 +881,12 @@ function observe(s, i, p) {
       i.hold &&
       release &&
       !i.manual &&
-      i.bind &&
+      eligible &&
       !i.locked &&
       p.event !== i.consumed &&
       p.event !== i.lastRelease
     ) {
+      delete i.problem;
       i.cycle = p.event;
       i.pending = {
         id: p.event,
@@ -860,7 +979,9 @@ function verify(i, p) {
 const inFlight = new Set();
 function hook(s, id, route) {
   const i = active(s).find((v) => v.bind?.id === id);
-  if (!i) return "allow";
+  // Global observation authorizes Radar sends only. Never block ordinary
+  // conversations merely because a PR was automatically matched.
+  if (!i || (i.fromMine && !inFlight.has(id))) return "allow";
   const b = i.bind;
   if (
     route &&
@@ -1388,18 +1509,69 @@ async function linked(n) {
     pr: { repo: REPO, number: n },
     limit: 100,
   });
-  ok(Array.isArray(r.sessions) && !r.has_more, "LINK");
-  return r.sessions
-    .filter((t) => /^[A-Za-z0-9_-]{1,128}$/.test(t.session_id))
-    .slice(0, 50)
-    .map((t) => ({
-      id: t.session_id,
-      title: t.title?.slice(0, 100),
-      status: t.status,
-    }));
+  ok(Array.isArray(r.sessions) && !r.has_more && !r.next_cursor, "LINK");
+  ok(
+    r.sessions.every(
+      (t) =>
+        typeof t?.session_id === "string" &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(t.session_id),
+    ),
+    "LINK",
+  );
+  return r.sessions.map((t) => ({
+    id: t.session_id,
+    title: t.title?.slice(0, 100),
+    status: t.status,
+  }));
 }
-async function task(n, id) {
-  const matches = await linked(n);
+async function inboxTask({ id, title }) {
+  ok(title, "EXCLUSIVE");
+  const inbox = await host("list_tasks", {
+    scope: "all",
+    view: "all",
+    query: title.slice(0, 24),
+    limit: 100,
+  });
+  const target = inbox.tasks?.find((t) => t.id === id);
+  ok(!target?.following && !target?.companion, "COMPETING");
+  return target;
+}
+// A dashboard conversation can mention many PRs. Ignore only proven incidental
+// links, never two dedicated tasks or a second active follow-up.
+async function originalTasks(n) {
+  const rows = (await linked(n)).filter((t) => t.status === "active");
+  if (rows.length <= 1) return rows;
+  ok(rows.length <= 6 && rows.every((t) => t.title), "COMPETING");
+  const dedicated = [];
+  for (const row of rows) {
+    const refs = await host("manage_session_prs", {
+      action: "list",
+      session_id: row.id,
+    });
+    const live = refs.associations?.filter((a) => a.removedAt === null);
+    const ref = live?.find(
+      (a) => a.owner === "makecindy" && a.repo === "cindy" && a.prNumber === n,
+    );
+    ok(
+      refs.session_id === row.id && refs.has_more === false && ref,
+      "COMPETING",
+    );
+    if (live.length === 1) dedicated.push(row);
+    else {
+      ok(
+        ref.associationOrigin === "message" &&
+          !ref.manuallyAdded &&
+          !ref.pinned,
+        "COMPETING",
+      );
+      ok(await inboxTask(row), "COMPETING");
+    }
+  }
+  ok(dedicated.length === 1, "COMPETING");
+  return dedicated;
+}
+async function task(n, id, automatic = false) {
+  const matches = automatic ? await originalTasks(n) : await linked(n);
   ok(
     matches.some((t) => t.id === id),
     "LINK",
@@ -1419,18 +1591,9 @@ async function task(n, id) {
       current[0].prNumber === n,
     "EXCLUSIVE",
   );
-  const title = matches.find(
-    (t) => t.id === id && t.status === "active",
-  )?.title;
-  ok(title, "EXCLUSIVE");
-  const inbox = await host("list_tasks", {
-    scope: "all",
-    view: "all",
-    query: title.slice(0, 24),
-    limit: 100,
-  });
-  const target = inbox.tasks?.find((t) => t.id === id);
-  ok(!target?.following && !target?.companion, "COMPETING");
+  const match = matches.find((t) => t.id === id && t.status === "active");
+  ok(match, "EXCLUSIVE");
+  const target = await inboxTask(match);
   ok(
     target &&
       !target.waiting &&
@@ -1486,9 +1649,28 @@ async function task(n, id) {
     activity: target.lastActivityAt,
   };
 }
+// A PR link alone never grants a task a wake. Resolve one exclusive
+// existing task on release and keep the candidate fixed across busy retries.
+async function matchOriginal(s, i) {
+  ok(s.mine && canWake(s) && i.pending?.reason === "REMOVED", "SCOPE");
+  const live = await originalTasks(i.n);
+  ok(live.length, "NO_TARGET");
+  ok(live.length === 1, "COMPETING");
+  const id = live[0].id;
+  ok(!i.candidate || i.candidate === id, "LINK");
+  ok(!items(s).some((j) => j !== i && j.bind?.id === id), "COMPETING");
+  i.candidate = id;
+  const b = await task(i.n, id, true);
+  ok(
+    b.provider === s.prefs.pin?.provider &&
+      b.engine === engineOf[s.prefs.source],
+    "SOURCE",
+  );
+  i.bind = b;
+}
 async function sessionGate(s, i) {
   const b = i.bind,
-    t = await task(i.n, b.id);
+    t = await task(i.n, b.id, i.fromMine);
   ok(
     ["provider", "model", "engine", "generation"].every((k) => t[k] === b[k]),
     "ROUTE",
@@ -1504,14 +1686,27 @@ async function sessionGate(s, i) {
       "EXCLUSIVE",
     );
   const q = await host("get_session_quota", { sessionId: b.id });
-  ok(
-    q.ok &&
-      q.source === "local" &&
-      q.status === "available" &&
-      fresh(q.updatedAt, 180000) &&
-      remaining(q.windows, 1) > s.prefs.reserve,
-    "QUOTA",
-  );
+  // Plugin engines may not expose a native session meter. For auto-watched ACP
+  // tasks the host's session-scoped provider inspection must itself prove a
+  // fresh subscription window for the pinned local provider AND exact model.
+  const acpSessionMeter =
+    i.fromMine &&
+    t.engine === "acp" &&
+    s.prefs.source === "antigravity" &&
+    q.ok === true &&
+    q.status === "unavailable" &&
+    !q.source &&
+    !q.windows &&
+    !q.balance;
+  if (!acpSessionMeter)
+    ok(
+      q.ok &&
+        q.source === "local" &&
+        q.status === "available" &&
+        fresh(q.updatedAt, 180000) &&
+        remaining(q.windows, 1) > s.prefs.reserve,
+      "QUOTA",
+    );
   await verifySource(s, t.model, b.id);
   return t;
 }
@@ -1552,6 +1747,7 @@ function checkEvent(i, p, before) {
 }
 function consumeEvent(i, p) {
   const { id, reason } = i.pending;
+  delete i.candidate;
   i.consumed = id;
   i.recent = [id, ...(i.recent || [])].slice(0, 16);
   if (reason === "REMOVED") i.lastRelease = i.cycle;
@@ -1579,7 +1775,7 @@ async function spend(s, i, isWake, manual, stamp, selection, permit) {
   }
   await idle();
   if (isWake) {
-    const latest = await task(i.n, i.bind.id);
+    const latest = await task(i.n, i.bind.id, i.fromMine);
     ok(JSON.stringify(first) === JSON.stringify(latest), "BUSY");
     await idle();
   }
@@ -1605,6 +1801,7 @@ async function spend(s, i, isWake, manual, stamp, selection, permit) {
   let reason;
   if (isWake) {
     checkEvent(i, p, before);
+    if (i.fromMine) ok(s.mine && !p.partial && canWake(s), "PARTIAL");
     if (i.mode === "confirm") matchPermit(permit, s, i, p, first);
     reason = consumeEvent(i, p);
     i.bind.activity = first.activity;
@@ -3135,15 +3332,27 @@ async function trunkAction(s, m) {
 
 async function poll() {
   const stamp = epoch,
-    s = await load(),
-    live = active(s);
+    s = await load();
   if (s.prefs.enabled && !s.prefs.auto) {
     disarm(s);
     s.prefs.needsPin = true;
     await save(s);
   }
   if (roots.get(s).migrate) await save(s);
-  if (!live.length) return scout(s, stamp);
+  let mineReady = false;
+  if (s.mine) {
+    try {
+      await syncMine(s);
+      mineReady = true;
+    } catch (e) {
+      s.mine.problem = lastIssue = err(e);
+    }
+  }
+  const live = active(s);
+  if (!live.length) {
+    if (s.mine) await save(s);
+    return scout(s, stamp);
+  }
   // Check every label first. A held item never enters diff or model processing.
   let changed = false;
   const detail = [];
@@ -3158,7 +3367,12 @@ async function poll() {
       for (const p of rows) {
         const i = s.items[p.n];
         if (observe(s, i, p)) changed = true;
-        if (runnable(i)) detail.push(i);
+        if (
+          runnable(i) &&
+          (!i.fromMine ||
+            (mineReady && canWake(s) && !i.locked && (i.pending || i.cycle)))
+        )
+          detail.push(i);
       }
     } catch (e) {
       for (const i of batch) {
@@ -3196,6 +3410,10 @@ async function poll() {
         )
           await hostChanges(i);
         if (i.pending && p.draft) i.problem = "DRAFT";
+        if (i.fromMine && p.partial) {
+          i.problem = "PARTIAL";
+          continue;
+        }
         if (
           runnable(i) &&
           p.updated >= i.updated &&
@@ -3218,6 +3436,7 @@ async function poll() {
   )) {
     if (stamp !== epoch) return;
     if (
+      i.fromMine ||
       i.checked === p.summary ||
       p.partial ||
       p.ci.state === "ACTION_REQUIRED"
@@ -3239,7 +3458,11 @@ async function poll() {
     const work =
       jobs
         .filter(
-          ({ i }) => i.mode !== "confirm" && i.pending && !i.locked && i.bind,
+          ({ i }) =>
+            i.mode !== "confirm" &&
+            i.pending &&
+            !i.locked &&
+            (i.bind || (i.fromMine && mineReady)),
         )
         .sort((a, b) => (a.i.tryAt || 0) - (b.i.tryAt || 0))[0] ||
       jobs.find(
@@ -3260,15 +3483,20 @@ async function poll() {
       );
     if (work) {
       const { i } = work;
+      const matching = i.fromMine && !i.bind;
       try {
         i.tryAt = now();
+        if (matching) await matchOriginal(s, i);
         await spend(s, i, !!i.pending, false, stamp);
       } catch (e) {
         i.problem = i.locked ? "RECEIPT" : err(e);
-        if (["COMPETING", "EXCLUSIVE", "LINK"].includes(i.problem)) {
+        if (matching && !i.locked) delete i.bind;
+        if (
+          ["COMPETING", "EXCLUSIVE", "LINK", "NO_TARGET"].includes(i.problem)
+        ) {
           resetCycle(i);
           delete i.bind;
-          i.mode = "notify";
+          if (!i.fromMine) i.mode = "notify";
           log(s, i, "DETACHED");
           await save(s);
           await badge(s);
@@ -3364,6 +3592,12 @@ async function inspectPR(s, n, callId) {
           : "RECEIPT",
       );
     if (p.draft) return stop("DRAFT", true);
+    if (i.fromMine && !i.bind)
+      return stop(
+        i.problem ||
+          (!canWake(s) ? "QUOTA_OFF" : i.pending ? "MATCHING" : "AUTO_WAIT"),
+        true,
+      );
     if (!i.bind)
       return stop(
         ["COMPETING", "EXCLUSIVE", "LINK"].includes(i.problem)
@@ -3561,6 +3795,7 @@ function snapshot(s) {
     lastIssue,
     ticks,
     lastTick,
+    mine: mineStatus(s),
     watchedCount: items(s).length,
     enabled: active(s).length,
   };
@@ -3569,6 +3804,7 @@ function publicItem(i) {
   return (
     i && {
       n: i.n,
+      fromMine: !!i.fromMine,
       manual: i.manual,
       held: i.held,
       done: i.done,
@@ -3702,6 +3938,21 @@ async function handle(m) {
       ["pause", "off", "unbind", "proof"].includes(op),
     "REFRESH",
   );
+  if (op === "mine") {
+    if (m.enabled)
+      await confirmAction(
+        m,
+        tr(
+          "自动观察 @" +
+            m.login +
+            " 现在和新开的 Cindy PR。移标后自动匹配唯一关联的专用任务，后续实质变化继续跟进。使用已确认的订阅额度，每次一份，整轮无 token 硬上限。不会新建任务或改动已有跟进。",
+          "Watch current and future Cindy PRs by @" +
+            m.login +
+            ". After hold removal and later material changes, resume the unique dedicated linked task using confirmed subscription limits. One unit per wake, no full-turn token cap. No new tasks or changes to existing watchers.",
+        ),
+      );
+    return toggleMine(s, m);
+  }
   if (op === "coverage") {
     const level = m.level,
       stamp = epoch;
@@ -3979,7 +4230,13 @@ async function handle(m) {
   } else {
     ok(num(n), "NUMBER");
     if (op === "watch") {
-      ok(!i && items(s).length < 24, "CAP");
+      ok(
+        !i &&
+          items(s).filter((j) => !j.fromMine).length < 24 &&
+          items(s).length < mineLimit,
+        "CAP",
+      );
+      if (s.excluded) s.excluded = s.excluded.filter((x) => x !== n);
       const {
         rows: [p],
         viewer,
@@ -3992,9 +4249,15 @@ async function handle(m) {
     } else {
       ok(i, "NUMBER");
       if (op === "remove") {
+        if (!i.done) s.excluded = [...new Set([...(s.excluded || []), n])];
         delete s.items[n];
         s.events = s.events.filter((e) => e.n !== n);
-        if (!items(s).length && !s.prefs.trunk && !s.prefs.rulesOnly) {
+        if (
+          !s.mine &&
+          !items(s).length &&
+          !s.prefs.trunk &&
+          !s.prefs.rulesOnly
+        ) {
           delete s.owner;
           disarm(s);
           s.events = [];
@@ -4010,6 +4273,7 @@ async function handle(m) {
         i.checkedAt = 0;
         lastPoll = 0;
       } else if (op === "unbind") {
+        delete i.fromMine;
         resetCycle(i);
         delete i.bind;
         i.mode = "notify";
@@ -4080,6 +4344,7 @@ async function handle(m) {
         observe(s, i, p);
         ok(!i.unknown, "STALE");
         resetCycle(i);
+        delete i.fromMine;
         i.mode = mode;
         i.bind = b;
         i.boundAt = now();
@@ -4158,6 +4423,7 @@ async function tool(m) {
   const s = await load();
   if (["read_budget", "update_budget"].includes(m.tool))
     return budgetTool(s, m);
+  if (m.tool === "auto_follow_mine") return toggleMine(s, m.args, m.callId);
   if (m.tool === "enable_mainline") {
     const a = m.args;
     ok(
@@ -4208,7 +4474,8 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.5.0",
+    version: "1.6.0",
+    mine: mineStatus(s),
     coverage: s.prefs.coverage || 0,
     lastScope: s.trunk?.lastScope,
     lastOutcome: s.trunk?.outcome,
@@ -4274,7 +4541,12 @@ cindy.onHostMessage(async (m) => {
   }
   if (m.type !== "tool-call") return;
   try {
-    const result = ["enable_mainline", "update_budget"].includes(m.tool)
+    if (m.tool === "auto_follow_mine") epoch++;
+    const result = [
+      "enable_mainline",
+      "update_budget",
+      "auto_follow_mine",
+    ].includes(m.tool)
       ? await serialize(() => tool(m))
       : await tool(m);
     cindy.send({ type: "tool-result", callId: m.callId, ok: true, result });
@@ -4300,9 +4572,15 @@ bc.onmessage = ({ data: m }) => {
   const id = m.requestId;
   if (!responses.has(id)) {
     if (
-      ["pause", "off", "remove", "unbind", "stopTrunk", "coverage"].includes(
-        m.op,
-      )
+      [
+        "pause",
+        "off",
+        "remove",
+        "unbind",
+        "stopTrunk",
+        "coverage",
+        "mine",
+      ].includes(m.op)
     )
       epoch++;
     const job = serialize(() => handle(m)).then(

@@ -2,6 +2,12 @@
 
 An independent community plugin. Open the dashboard to see your open PRs or follow another by number. Sign in with GitHub CLI on the host or configure a read-only fallback in desktop plugin details. Network reads go to api.github.com. No GitHub writes, changes to existing watchers or schedules.
 
+### Skip individual watches
+
+In Mine, choose Enable auto-follow and confirm once. Radar checks current and future open makecindy/cindy PRs by the signed-in account every two minutes. Initial setup records a baseline. A discussion hold stops Radar dispatch. Once the hold lifts and the PR is verified open, the unique dedicated idle task linked to it can resume under your approved AI settings. Only material updates to commits, human reviews, threads, blocked checks and conflicts trigger further wakes. Release is not approval.
+
+Missing links and competing watchers produce notifications only. Radar never creates a follow-up task or changes GitHub schedules. Busy tasks and transient quota failures can wait up to 24 hours. Up to 48 watches in total, including 24 manual. Individual choices, pauses and removals take precedence. Turning this off clears automatic work and keeps manual watches. Independent of mainline screening. Off by default.
+
 ### Check why a PR has not resumed
 
 Tap Check follow-up on a PR, or ask “Check follow-up for Cindy PR #123” with an owned or watched number. One read checks the current head, CI, human reviews, unresolved threads, conflicts and blockers. It never binds or wakes a task.
@@ -12,7 +18,7 @@ To decide on each change, select Ask each time in Watching, then Choose original
 
 Mine and Watching put open PRs without discussion holds first, before paginating. On-hold PRs follow, with finished ones last. Use Open task under a PR or choose from Linked tasks when several exist. Cindy confirms mobile navigation. Desktop navigation requires task viewing permission. Opening a task sends no messages and changes no follow-up settings.
 
-Find bugs checks recent changes. Enable just the rule checks to collect leads. AI setup controls optional subscription use. PR wakes also need an explicit per-PR binding.
+Find bugs checks recent changes. Enable just the rule checks to collect leads. AI setup controls optional subscription use. Choose auto-follow for your PRs or bind individually.
 
 ### Check what is running
 
@@ -66,6 +72,6 @@ Choose a local native subscription decision model in AI setup. Enable mainline a
 
 Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard. Separate manual allocations require confirmation and can incur charges.
 
-### Plugin feedback · v1.5.0
+### Plugin feedback · v1.6.0
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.

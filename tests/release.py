@@ -50,7 +50,8 @@ def validate(package, sandbox):
         require(m["releaseNotes"].strip(), "Missing update notes")
         tools = [t["name"] for t in m["tools"]]
         require(set(tools) == {"pr_board","pr_route","radar_health","repair_brief","read_budget",
-                               "update_budget","enable_mainline"} and len(tools) == 7, "Unexpected tools")
+                               "update_budget","enable_mainline","auto_follow_mine"} and len(tools) == 8, "Unexpected tools")
+        require(next(t for t in m["tools"] if t["name"]=="auto_follow_mine").get("approval")=="each-call", "Missing follow consent")
         for lang in ("zh-CN", "en"):
             doc = z.read(m["readme"][lang]).decode("utf-8")
             locale = json.loads(z.read(m["locales"][lang]))

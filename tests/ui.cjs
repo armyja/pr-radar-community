@@ -270,6 +270,13 @@ async function check() {
                   ? {
                       data: {
                         viewer,
+                        mine: {
+                          issueCount: 7,
+                          nodes: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+                            ...pr(n),
+                            repository: { nameWithOwner: "makecindy/cindy" },
+                          })),
+                        },
                         held: { issueCount: 5, nodes: [2, 4, 5, 6, 7].map(pr) },
                         ready: { issueCount: 2, nodes: [1, 3].map(pr) },
                         search: { issueCount: 7 },
@@ -386,6 +393,19 @@ async function check() {
         2,
       );
       assert.ok(!data.radar);
+      const mineToggle = page.locator(".mineSettings button");
+      await mineToggle.click();
+      await expect(zh ? "自动观察已开启" : "Auto-watch on");
+      await expect(
+        zh
+          ? "已纳入 7 · 待讨论 5 · 待续接 0"
+          : "Watching 7 · On hold 5 · Pending 0",
+      );
+      await fit();
+      await mineToggle.click();
+      await expect(zh ? "开启自动跟进" : "Enable auto-follow");
+      assert.equal(data.radar.mine, undefined);
+      assert.equal(Object.keys(data.radar.items).length, 0);
       await fit();
       await page.getByText(zh ? "下一页" : "Next", { exact: true }).click();
       await expect("2 / 2");

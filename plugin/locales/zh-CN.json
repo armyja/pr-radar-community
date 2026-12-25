@@ -31,6 +31,9 @@
           "description": "本人的或面板已关注的 PR 编号"
         }
       }
+    },
+    "auto_follow_mine": {
+      "description": "仅按用户明确要求，开启或关闭当前 GitHub 账号在 makecindy/cindy 的本人 PR 自动观察。开启后移标和后续实质变化可按已确认额度唤醒唯一关联的专用任务，不新建任务，不改其他跟进。先用 pr_board 核实 login。"
     }
   }
 }

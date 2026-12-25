@@ -2,6 +2,16 @@
 
 面向 makecindy/cindy 贡献者的独立社区插件。显示名为 Cindy PR 巡检，市场技术标识与命令为 `pr-radar-community`。源文件在 `plugin/`，不需要构建。仅该子目录参加 Forge 打包。测试、验证记录、依赖和仓库信息留在包外。
 
+## v1.6.0 本机升级
+
+### 不用逐条关注
+
+在「我的 PR」点「开启自动跟进」，确认一次即可。每两分钟只读观察本账号在 makecindy/cindy 现在和新开的开放 PR。首次只记录状态。出现等待讨论标签就暂停巡检派发。核实移标且仍开放后，如有唯一关联、只服务这条 PR 的空闲原任务，按已确认的 AI 设置续接。之后提交、人工评审、讨论、CI 受阻和冲突等实质变化才再跟进。移标不代表批准。
+
+没有关联或已有别的跟进时只提醒，不新建任务，不关闭 GitHub 插件的跟进。任务忙或额度暂不可用时最多等 24 小时。本人自动观察与手动关注共用 48 个位置，手动最多 24 条。单条手动设置优先，暂停和移除均不会被自动覆盖。关闭自动观察会清除自动待办，手动关注保留。此功能独立于主干筛查，默认关闭。
+
+自动观察使用原有计时器，按 GitHub viewer ID 隔离。入口为面板和逐次确认的 `auto_follow_mine({enabled,login})`，状态见 `radar_health.mine`。发现使用 `syncMine`，移标后由 `matchOriginal` 核对任务，并复用 `sessionGate` 和 `spend`。自动观察不修改独立的主干设置。
+
 ## v1.5.0 本机升级
 
 ### 核对一条 PR 为什么没续接
@@ -65,11 +75,11 @@
 
 「AI 设置」可选 Codex、Claude Code 或 Antigravity，按本机订阅账号核验所有窗口、重置时间及实际执行线路。仅有反重力 ACP 连接或 Gemini API 无法核验订阅余量。每家单独预留，共用滚动 24 小时上限，统一设置只保存偏好。切换来源后请回面板选择账号和模型，核对后确认启用。仅续接可不选决策模型，原任务必须匹配同一订阅。读数超过三分钟、计费不明、来源不符或普通任务忙时均不自动消费。
 
-### 插件反馈 · v1.5.0
+### 插件反馈 · v1.6.0
 
 请先[查阅已有反馈](https://github.com/armyja/pr-radar-community/issues)，再到独立社区仓库[报告问题 / 功能建议](https://github.com/armyja/pr-radar-community/issues/new/choose)。Issue 公开可见，请删除账号、任务内容、路径和凭据后手动提交。插件不会自动上报。
 
-### Plugin feedback · v1.5.0
+### Plugin feedback · v1.6.0
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.
 

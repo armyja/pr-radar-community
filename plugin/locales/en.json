@@ -52,6 +52,9 @@
           "description": "Number of an owned or watched PR"
         }
       }
+    },
+    "auto_follow_mine": {
+      "description": "Only on explicit request, toggle auto-watch for your makecindy/cindy PRs. After discussion hold removal and later changes the unique dedicated linked task can resume under existing limits. No new tasks or changes to other watchers. Verify login via pr_board first."
     }
   }
 }
