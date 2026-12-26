@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "pr-radar-community",
   "minCindyVersion": "0.1.191",
-  "version": "1.9.9",
+  "version": "1.9.10",
   "entry": "main.js",
   "launch": "resident",
   "name": "Cindy PR 巡检",
@@ -202,7 +202,7 @@
     }
   ],
   "icon": "assets/icon.png",
-  "releaseNotes": "新增主干 ACP 分析任务权限开关（默认仍为「询问」，需手动确认开启）：支持在「主干找 Bug → 巡检范围」中切为「完全访问」（bypassPermissions），执行命令时自动放行，免人工逐次确认。同时兼容复用你已手动切为完全访问的现有 Review / Replay / Mainline 任务，切回「询问」后不会再向完全访问任务投递。开启前会明确提示公开代码与非系统沙箱风险。",
+  "releaseNotes": "修复手机端三项体验问题：\n1. 修复未读绿点（角标）只有切到「已关注」页才会清除的问题：现在打开任意标签页并完成渲染后都会自动清除。\n2. 修复首屏「正在读取 PR…」提示在数据已加载后仍残留不消的问题。\n3. 优化频繁开关加载慢与白屏：改为非阻塞读取语言上下文，并在本机缓存最近一次 PR 列表快照，重开时秒出内容、后台静默更新；同步修正面板底部反馈栏的版本号。",
   "mcpApps": {
     "host": {
       "settings": [

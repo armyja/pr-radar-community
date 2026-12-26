@@ -5196,7 +5196,7 @@ async function tool(m) {
   const { choices } = await availability(s);
   const list = choices.flatMap((r) => r.models || []);
   return {
-    version: "1.9.9",
+    version: "1.9.10",
     analysisPermission:
       s.prefs.analysisPermission === "bypassPermissions"
         ? "bypassPermissions"

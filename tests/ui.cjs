@@ -340,7 +340,16 @@ async function check() {
       await page.evaluate(
         ({ theme, width }) => {
           document.documentElement.style.colorScheme = theme;
-          if (width <= 400) window.cindyMobile = {};
+          if (width <= 400)
+            window.cindyMobile = {
+              onUnread: (fn) => {
+                window.__fireUnread = fn;
+                fn("tok-1");
+              },
+              contentRendered: (t) => {
+                window.__cleared = t;
+              },
+            };
           const style = document.createElement("link");
           style.rel = "stylesheet";
           style.href = "ui.css";
@@ -370,6 +379,18 @@ async function check() {
         );
       await expect(zh ? "待讨论总数" : "Total on hold");
       await totals();
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      assert.equal(await page.locator("#status").innerText(), "");
+      if (width <= 400)
+        assert.equal(
+          await page.evaluate(() => window.__cleared),
+          "tok-1",
+        );
+      assert.ok(
+        await page.evaluate(() => !!localStorage.getItem("radar-board-v1:m:1")),
+      );
       const feedback = "https://github.com/armyja/pr-radar-community/issues";
       assert.deepEqual(
         await page

@@ -310,6 +310,60 @@ function flash(message, warning = false) {
     node.hidden = true;
   }, 4500);
 }
+const loadingTexts = () => [
+  t("核对中…", "Checking…"),
+  t("正在读取 PR…", "Loading PRs…"),
+  t("更新中…", "Updating…"),
+  "核对中…",
+  "Checking…",
+  "正在读取 PR…",
+  "Loading PRs…",
+  "更新中…",
+  "Updating…",
+];
+function clearLoading() {
+  if (loadingTexts().includes($("status").textContent)) say();
+}
+function ackUnread() {
+  if (unread == null) return;
+  const token = unread;
+  unread = null;
+  requestAnimationFrame(() => window.cindyMobile?.contentRendered?.(token));
+}
+function cacheKey(targetTab, targetPage) {
+  return "radar-board-v1:" + (targetTab === 1 ? "w" : "m") + ":" + targetPage;
+}
+function readBoardCache(targetTab, targetPage) {
+  if (targetTab >= 2) return null;
+  try {
+    const raw = localStorage.getItem(cacheKey(targetTab, targetPage));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && Array.isArray(parsed.rows) && parsed.prefs ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+function writeBoardCache(targetTab, targetPage, data) {
+  if (targetTab >= 2 || data?.mismatch) return;
+  try {
+    localStorage.setItem(
+      cacheKey(targetTab, targetPage),
+      JSON.stringify({
+        viewer: data.viewer,
+        enabled: data.enabled,
+        total: data.total,
+        heldTotal: data.heldTotal,
+        lastPoll: data.lastPoll,
+        lastIssue: data.lastIssue,
+        prefs: data.prefs,
+        events: (data.events || []).slice(0, 6),
+        rows: data.rows,
+        cachedAt: Date.now(),
+      }),
+    );
+  } catch {}
+}
 async function run(fn, button) {
   if (busy) return;
   busy = true;
@@ -318,7 +372,7 @@ async function run(fn, button) {
   say(t("核对中…", "Checking…"));
   try {
     await fn();
-    if (["核对中…", "Checking…"].includes($("status").textContent)) say();
+    clearLoading();
   } catch (e) {
     const failure =
       e.message === "CANCEL"
@@ -1861,29 +1915,18 @@ function budgetPanel(d) {
     ),
   );
 }
-async function refresh() {
-  renderTabs();
-  $("heading").textContent = [
-    t("我的开放 PR", "My open PRs"),
-    t("已关注", "Watching"),
-    t("设置", "Settings"),
-    t("主干找 Bug", "Find bugs"),
-  ][tab];
-  const d = await request(tab >= 2 ? "options" : "board", {
-    page,
-    watched: tab === 1,
-  });
-  if (tab >= 2) lastOptions = d;
+function drawBoard(d) {
   view.replaceChildren();
   $("account").textContent =
     (d.viewer ? "@" + d.viewer + " · " : "") +
     t("社区工具", "Community tool") +
     " · " +
     t("已关注 ", "Watching ") +
-    d.enabled;
+    (d.enabled ?? 0);
   $("footer").textContent =
-    t("最近轮询 ", "Last poll ") +
-    stamp(d.lastPoll) +
+    (d.cachedAt
+      ? t("缓存 ", "Cached ") + stamp(d.cachedAt)
+      : t("最近轮询 ", "Last poll ") + stamp(d.lastPoll)) +
     " · " +
     (d.prefs.auto
       ? t("已允许使用 AI", "AI allowed")
@@ -1893,8 +1936,6 @@ async function refresh() {
     (d.lastIssue ? " · " + label(d.lastIssue) : "");
   budgetOn =
     !!d.prefs.auto && (d.prefs.source !== "antigravity" || d.prefs.acpWakes);
-  if (tab === 3) return mainline(d);
-  if (tab === 2) return budgetPanel(d);
   if (d.mismatch) say(label("ACCOUNT"), true);
   if (tab === 1) {
     const b = bar(view);
@@ -1906,7 +1947,7 @@ async function refresh() {
       page = 1;
       await update("watch", { n: Number(input.value.replace(/^#/, "")) });
     });
-    if (d.events.length) {
+    if (d.events?.length) {
       const events = details(
         view,
         t("最近变化", "Recent changes") +
@@ -1987,10 +2028,58 @@ async function refresh() {
       await refresh();
     }).disabled = page >= 166 || page * 6 >= d.total;
   }
-  if (tab === 1 && unread != null) {
-    const token = unread;
-    requestAnimationFrame(() => window.cindyMobile?.contentRendered?.(token));
+}
+async function refresh() {
+  renderTabs();
+  $("heading").textContent = [
+    t("我的开放 PR", "My open PRs"),
+    t("已关注", "Watching"),
+    t("设置", "Settings"),
+    t("主干找 Bug", "Find bugs"),
+  ][tab];
+  const reqTab = tab,
+    reqPage = page;
+  const cached = readBoardCache(reqTab, reqPage);
+  if (cached && !view.children.length) {
+    drawBoard(cached);
+    say(t("更新中…", "Updating…"));
   }
+  const d = await request(reqTab >= 2 ? "options" : "board", {
+    page: reqPage,
+    watched: reqTab === 1,
+  });
+  if (reqTab !== tab || reqPage !== page) return;
+  if (reqTab >= 2) {
+    lastOptions = d;
+    view.replaceChildren();
+    $("account").textContent =
+      (d.viewer ? "@" + d.viewer + " · " : "") +
+      t("社区工具", "Community tool") +
+      " · " +
+      t("已关注 ", "Watching ") +
+      d.enabled;
+    $("footer").textContent =
+      t("最近轮询 ", "Last poll ") +
+      stamp(d.lastPoll) +
+      " · " +
+      (d.prefs.auto
+        ? t("已允许使用 AI", "AI allowed")
+        : d.prefs.rulesOnly
+          ? t("主干规则筛查中", "Rule checks on")
+          : t("仅观察", "Monitor only")) +
+      (d.lastIssue ? " · " + label(d.lastIssue) : "");
+    budgetOn =
+      !!d.prefs.auto && (d.prefs.source !== "antigravity" || d.prefs.acpWakes);
+    if (reqTab === 3) mainline(d);
+    else budgetPanel(d);
+    clearLoading();
+    ackUnread();
+    return;
+  }
+  writeBoardCache(reqTab, reqPage, d);
+  drawBoard(d);
+  if (!d.mismatch) clearLoading();
+  ackUnread();
 }
 function paintShell() {
   document.documentElement.lang = cn ? "zh-CN" : "en";
@@ -2002,35 +2091,9 @@ function paintShell() {
   ][[0, 1, 3, 2].indexOf(tab)];
   $("refresh").textContent = t("↻ 刷新", "↻ Refresh");
   renderTabs();
-}
-async function init() {
-  try {
-    const saved = localStorage.getItem("radar-lang");
-    if (saved) cn = saved === "zh-CN";
-    else cn = /^zh/i.test(navigator.language || "");
-  } catch {}
-  paintShell();
-  say(t("正在读取 PR…", "Loading PRs…"));
-  try {
-    const ctrl =
-      typeof AbortController === "function" ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 2000) : null;
-    let r;
-    try {
-      r = await fetch("/app-context", ctrl ? { signal: ctrl.signal } : {});
-    } finally {
-      clearTimeout(timer);
-    }
-    const c = (await r.json()).context;
-    cn = (c.uiLocale ?? c.locale) === "zh-CN";
-    try {
-      localStorage.setItem("radar-lang", cn ? "zh-CN" : "en");
-    } catch {}
-    paintShell();
-  } catch {}
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.7");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.10");
   el(
     help,
     "p",
@@ -2045,12 +2108,50 @@ async function init() {
     t("报告问题 / 功能建议 ↗", "Report a bug / Request a feature ↗"),
     feedback + "/new/choose",
   );
-  $("refresh").textContent = t("↻ 刷新", "↻ Refresh");
+}
+async function syncLocale() {
+  try {
+    const ctrl =
+      typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 2000) : null;
+    let r;
+    try {
+      r = await fetch("/app-context", ctrl ? { signal: ctrl.signal } : {});
+    } finally {
+      clearTimeout(timer);
+    }
+    const c = (await r.json()).context;
+    const next = (c.uiLocale ?? c.locale) === "zh-CN";
+    try {
+      localStorage.setItem("radar-lang", next ? "zh-CN" : "en");
+    } catch {}
+    if (next !== cn) {
+      cn = next;
+      paintShell();
+    }
+  } catch {}
+}
+async function init() {
+  try {
+    const saved = localStorage.getItem("radar-lang");
+    if (saved) cn = saved === "zh-CN";
+    else cn = /^zh/i.test(navigator.language || "");
+  } catch {}
+  paintShell();
+  const cached = readBoardCache(tab, page);
+  if (cached) {
+    drawBoard(cached);
+    say(t("更新中…", "Updating…"));
+  } else {
+    say(t("正在读取 PR…", "Loading PRs…"));
+  }
+  const locJob = syncLocale();
   if (!window.cindyMobile)
     try {
       await fetch("/wake", { signal: AbortSignal.timeout(5000) });
     } catch {}
   await refresh();
+  await locJob;
 }
 $("refresh").onclick = () => run(refresh);
 window.cindyMobile?.onUnread?.((x) => {
