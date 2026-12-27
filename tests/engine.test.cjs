@@ -156,7 +156,12 @@ function rig() {
         scope: r.scheduleScope || "local",
         data: r.schedules || [],
       },
-      list_available_models: r.catalog || { choices: [], members: {}, sources: {}, pools: {} },
+      list_available_models: r.catalog || {
+        choices: [],
+        members: {},
+        sources: {},
+        pools: {},
+      },
       schedule_list_models: r.schedModels || { data: { customRoutes: [] } },
       get_session_runtime: r.runtime || {
         session_id: args.session_id,
@@ -166,13 +171,22 @@ function rig() {
         pending: null,
         fallback_enabled: false,
         route_source: { kind: "local", managed_by: null },
-        baseline: { harness: "codex", provider_id: "openai", model: "gpt-6.3-astra" },
+        baseline: {
+          harness: "codex",
+          provider_id: "openai",
+          model: "gpt-6.3-astra",
+        },
       },
     };
-    if (name === "list_available_models" && r.modelsFail) throw Error(r.modelsFail);
+    if (name === "list_available_models" && r.modelsFail)
+      throw Error(r.modelsFail);
     if (name === "set_session_runtime") {
       r.runtimeSets = (r.runtimeSets || []).concat([args]);
-      table.set_session_runtime = { ok: true, status: "next_send", generation: args.expected_generation + 1 };
+      table.set_session_runtime = {
+        ok: true,
+        status: "next_send",
+        generation: args.expected_generation + 1,
+      };
     }
     if (name === "schedule_pause") {
       if (r.pauseFail) throw Error("DENIED");
@@ -250,6 +264,8 @@ function rig() {
       },
       fetch: async ({ url, body }) => {
         assert.ok(url.startsWith("https://api.github.com/"));
+        if (url.includes("/pulls/") && url.includes("/files"))
+          r.prFiles = (r.prFiles || 0) + 1;
         const query = body && JSON.parse(body).query;
         if (query) assert.ok(query.startsWith("query {"));
         if (!body && url.includes("/commits/")) {
@@ -330,7 +346,6 @@ function rig() {
     await r.run("bind", { id: "original" });
     await r.run("prefs", {
       limit: 3,
-      triage: true,
       reserve: 40,
       model: (await r.ctx.models())[0],
     });
@@ -517,61 +532,90 @@ test("subscription and rolling limit boundaries", () => {
   r.clock++;
   c.budget(cfg, "y");
 });
-for (const scenario of [
-  "native",
-  "duplicate",
-  "simulated",
-  "paused",
-  "exhausted",
-  "manual",
-]) {
-  test("triage " + scenario, async () => {
-    const r = rig();
-    r.pr = fixture(1, false);
-    r.files = [
-      {
-        filename: "apps/mobile/view.ts",
-        patch: "+ readFileSync(file)",
-        deletions: 0,
-        additions: 1,
-      },
-    ];
-    await r.start();
-    if (scenario === "duplicate") r.dupes = [83];
-    if (scenario === "simulated") r.mode = "llm_simulated";
-    if (scenario === "paused") await r.run("pause");
-    if (scenario === "exhausted") r.remaining = 0;
-    if (scenario === "manual") await r.run("off");
-    await r.poll();
-    if (scenario === "manual") {
-      assert.equal(r.decisions.length, 0);
-      await r.run("manual", {
-        key: r.item().finding.key,
-        model: (await r.ctx.models())[0],
-      });
-    }
-    r.boot();
-    r.advance();
-    await r.poll();
-    assert.equal(
-      r.decisions.length,
-      ["native", "manual"].includes(scenario) ? 1 : 0,
-    );
-    assert.equal(r.sent.length, 0);
-    if (scenario === "native") {
-      const key = r.item().finding.key;
-      assert.equal(r.item().finding.kind, "BLOCKING");
-      await assert.rejects(r.run("brief"));
-      await r.run("proof", {
-        key,
-        fields: ["open file", "long wait", "fast on base", "all devices"],
-      });
-      assert.match(await r.run("brief"), /regression test/);
-      r.pr = fixture(2);
-      await assert.rejects(r.run("brief"));
-    }
-  });
+for (const mode of ["notify", "once", "continuous", "confirm"]) {
+  test(
+    "no PR scanning, duplicate search or AI allocation after upgrade in " +
+      mode +
+      " mode",
+    async () => {
+      const r = rig();
+      r.pr = fixture(1, false);
+      await r.start();
+      if (mode === "notify") await r.run("unbind");
+      else if (mode !== "once") await r.run("bind", { id: "original", mode });
+      r.kv.radar.prefs.triage = true;
+      r.item().finding = {
+        key: "old",
+        kind: "BLOCKING",
+        path: "apps/mobile/view.ts",
+        dupes: [],
+      };
+      r.files = [
+        {
+          filename: "apps/mobile/view.ts",
+          patch: "+ readFileSync(file)",
+          deletions: 0,
+          additions: 1,
+        },
+      ];
+      r.boot();
+      await r.poll();
+      r.advance();
+      await r.poll();
+      assert.equal(r.item().mode, mode);
+      assert.equal(r.kv.radar.prefs.triage, undefined);
+      assert.equal(r.prFiles || 0, 0);
+      assert.equal(r.sent.length + r.decisions.length, 0);
+      assert.equal(r.kv.radar.ledger.length, 0);
+    },
+  );
 }
+test("stale panel commands cannot screen, store new proof or allocate a decision", async () => {
+  const r = rig();
+  r.pr = fixture(1, false);
+  await r.start();
+  r.item().finding = {
+    key: "old",
+    kind: "BLOCKING",
+    path: "apps/mobile/view.ts",
+    dupes: [],
+  };
+  for (const op of ["check", "manual", "proof", "proveTrunk"]) {
+    await assert.rejects(
+      r.run(op, {
+        key: "old",
+        model: (await r.ctx.models())[0],
+        fields: ["open file", "long wait", "fast on base", "all devices"],
+      }),
+      /OP/,
+    );
+  }
+  assert.equal(r.item().proof, undefined);
+  assert.equal(r.prFiles || 0, 0);
+  assert.equal(r.decisions.length + r.sent.length, 0);
+  assert.equal(r.kv.radar.ledger.length, 0);
+});
+test("old confirmed PR records remain readable for the matching revision only", async () => {
+  const r = rig();
+  r.pr = fixture(1, false);
+  await r.start();
+  r.item().finding = {
+    key: "old",
+    kind: "BLOCKING",
+    path: "apps/mobile/view.ts",
+    dupes: [],
+  };
+  r.item().proof = {
+    key: "old",
+    fields: ["open file", "long wait", "fast on base", "all devices"],
+  };
+  r.boot();
+  await r.poll();
+  assert.match(await r.run("brief"), /fast on base/);
+  commit(r, "d");
+  await assert.rejects(r.run("brief"));
+  assert.equal(r.sent.length + r.decisions.length, 0);
+});
 test("manifest and package boundary", () => {
   const m = JSON.parse(fs.readFileSync("plugin/ghost.json"));
   assert.equal(m.launch, "resident");
@@ -640,15 +684,18 @@ for (const held of [false, true])
       assert.equal(r.item().finding, undefined);
     }
     await assert.rejects(r.run("trunkBrief", { key: lead.key }));
-    const b = await r.run("proveTrunk", {
-      key: lead.key,
-      fields: [
-        "five loads",
-        "250ms latency",
-        "40ms latency",
-        "UI stall, no existing match",
-      ],
-    });
+    const fields = [
+      "five loads",
+      "250ms latency",
+      "40ms latency",
+      "UI stall, no existing match",
+    ];
+    await assert.rejects(r.run("proveTrunk", { key: lead.key, fields }), /OP/);
+    assert.equal(lead.proof, undefined);
+    // Only old stored observations are readable. New detections never certify themselves.
+    lead.proof = fields;
+    r.boot();
+    const b = await r.run("trunkBrief", { key: lead.key });
     assert.match(b, /regression case/);
     assert.match(b, /250ms/);
     assert.match(b, /40ms/);
@@ -1090,7 +1137,7 @@ test("manual release set during pause is not replayed on resume", async () => {
   await r.poll();
   assert.equal(r.sent.length, 0);
 });
-test("stop mode survives restart and does not consume triage budget", async () => {
+test("stop mode survives restart and does not consume model budget", async () => {
   const r = await continuous();
   await r.run("unbind");
   r.boot();
@@ -1720,7 +1767,8 @@ test("a fresh ACP reading after a stale check is usable on the next scheduled po
   assert.equal(r.downloads || 0, 0);
   r.clock += 120001;
   r.acp["model-x"].quota.updatedAt = r.clock;
-  for (const w of r.acp["model-x"].quota.windows) w.resetsAt = r.clock + 3600000;
+  for (const w of r.acp["model-x"].quota.windows)
+    w.resetsAt = r.clock + 3600000;
   await r.poll();
   assert.equal(r.kv.radar.trunk.runs.length, 1);
   assert.equal(r.deliveries.length, 1);
@@ -2721,7 +2769,10 @@ function schedRow(overrides = {}) {
     status: "active",
     kind: "cron",
     executionMode: "agent",
-    prTrigger: { url: "https://github.com/makecindy/cindy/pull/7", change: "any" },
+    prTrigger: {
+      url: "https://github.com/makecindy/cindy/pull/7",
+      change: "any",
+    },
     ...overrides,
   };
 }
@@ -2730,8 +2781,14 @@ test("takeover pauses matching active GitHub PR schedule on hold, resumes on rel
   r.schedules = [
     schedRow(),
     schedRow({ id: "manual-paused", status: "paused" }),
-    schedRow({ id: "other-pr", prTrigger: { url: "https://github.com/makecindy/cindy/pull/8" } }),
-    schedRow({ id: "other-repo", prTrigger: { url: "https://github.com/someone/other/pull/7" } }),
+    schedRow({
+      id: "other-pr",
+      prTrigger: { url: "https://github.com/makecindy/cindy/pull/8" },
+    }),
+    schedRow({
+      id: "other-repo",
+      prTrigger: { url: "https://github.com/someone/other/pull/7" },
+    }),
     schedRow({ id: "script-job", executionMode: "script" }),
     { id: "ordinary", status: "active", kind: "cron", executionMode: "agent" },
   ];
@@ -2817,7 +2874,9 @@ test("takeover respects manual Radar pause and truncated label snapshots", async
   await r.run("resume", { n: 7 });
   await r.poll();
   assert.equal(r.schedules[0].status, "paused");
-  r.pr = fixture(2, false, { labels: { nodes: [], pageInfo: { hasNextPage: true } } });
+  r.pr = fixture(2, false, {
+    labels: { nodes: [], pageInfo: { hasNextPage: true } },
+  });
   await r.poll();
   assert.equal(r.resumedCalls, undefined);
   assert.equal(r.schedules[0].status, "paused");
@@ -2826,12 +2885,13 @@ test("takeover respects manual Radar pause and truncated label snapshots", async
   r.pr = fixture(3, false);
   await r.poll();
   assert.equal(r.resumedCalls, undefined);
-  assert.equal(
-    (await r.run("status")).mine.takeoverProblem,
-    "SCHEDULE_LIST",
-  );
+  assert.equal((await r.run("status")).mine.takeoverProblem, "SCHEDULE_LIST");
 });
-function sampleCatalog(remaining = 0, billing = "subscription", available = true) {
+function sampleCatalog(
+  remaining = 0,
+  billing = "subscription",
+  available = true,
+) {
   return {
     choices: [
       {
@@ -2854,11 +2914,28 @@ function sampleCatalog(remaining = 0, billing = "subscription", available = true
     ],
     sources: {
       "s-codex": { provider_device_id: "local", provider_id: "openai" },
-      "s-acp": { provider_device_id: "local", provider_id: "acp-plugin:_root__cindy-antigravity-acp:agy" },
+      "s-acp": {
+        provider_device_id: "local",
+        provider_id: "acp-plugin:_root__cindy-antigravity-acp:agy",
+      },
     },
     members: {
-      "m-codex": { source: "s-codex", agent_kind: "codex", model: "gpt-6.3-astra", available: true, billing, pools: ["p-codex"] },
-      "m-acp": { source: "s-acp", agent_kind: "acp", model: "gemini-4-neon", available: true, billing: "subscription", pools: [] },
+      "m-codex": {
+        source: "s-codex",
+        agent_kind: "codex",
+        model: "gpt-6.3-astra",
+        available: true,
+        billing,
+        pools: ["p-codex"],
+      },
+      "m-acp": {
+        source: "s-acp",
+        agent_kind: "acp",
+        model: "gemini-4-neon",
+        available: true,
+        billing: "subscription",
+        pools: [],
+      },
     },
     pools: {
       "p-codex": { unit: "percent", remaining },
@@ -2895,7 +2972,11 @@ test("routeGuard lists local custom routes, switches risky idle dedicated task, 
     pending: null,
     fallback_enabled: true,
     route_source: { kind: "local", managed_by: { id: "other-route" } },
-    baseline: { harness: "codex", provider_id: "openai", model: "gpt-6.3-astra" },
+    baseline: {
+      harness: "codex",
+      provider_id: "openai",
+      model: "gpt-6.3-astra",
+    },
   };
   await r.poll();
   assert.deepEqual(r.runtimeSets, []);
@@ -2916,7 +2997,11 @@ test("routeGuard skips busy tasks, detects mixed billing, and applyRoute binds u
     pending: null,
     fallback_enabled: false,
     route_source: { kind: "local", managed_by: null },
-    baseline: { harness: "codex", provider_id: "openai", model: "gpt-6.3-astra" },
+    baseline: {
+      harness: "codex",
+      provider_id: "openai",
+      model: "gpt-6.3-astra",
+    },
   };
   const outBusy = await r.run("applyRoute", { routeId: "route-pr" });
   assert.equal(outBusy.switched, 0);
@@ -2930,9 +3015,9 @@ test("routeGuard skips busy tasks, detects mixed billing, and applyRoute binds u
   // Unavailable target route stops safely with ROUTE_GONE.
   r.catalog = sampleCatalog(0, "subscription", false);
   r.runtimeSets = [];
-  await r.run("routeGuard", { enabled: true, routeId: "route-pr" }).catch((e) =>
-    assert.match(e.message, /ROUTE_GONE/),
-  );
+  await r
+    .run("routeGuard", { enabled: true, routeId: "route-pr" })
+    .catch((e) => assert.match(e.message, /ROUTE_GONE/));
   assert.deepEqual(r.runtimeSets, []);
 });
 test("routeGuard falls back to schedule_list_models when plugin has no session context for list_available_models", async () => {
@@ -3096,7 +3181,13 @@ test("analysisPermission defaults to ask, gates bypassPermissions on capability 
     taskId,
     permissionMode: "bypassPermissions",
     revision: "v1",
-    resolvedConfig: { agentKind: "acp", providerId: "acp-plugin:_root__cindy-antigravity-acp:agy", model: "model-x", effort: "high", fastMode: false },
+    resolvedConfig: {
+      agentKind: "acp",
+      providerId: "acp-plugin:_root__cindy-antigravity-acp:agy",
+      model: "model-x",
+      effort: "high",
+      fastMode: false,
+    },
   });
   b.tasks.send = async (a) => {
     b.deliveries.push(a);

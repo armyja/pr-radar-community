@@ -38,7 +38,7 @@ Existing settings keep the incremental scope. In Find bugs or AI setup, choose E
 - Deep rounds alternate with recent checks. Each visits one of 12 public mobile or desktop module entry files, including older code. It compares file history with the parent and reads one eligible same-directory import if available. Files must be non-binary and at most 24 KB. Current, prior and related context sent to the model is capped at 15000, 6500 and 4800 characters respectively. Some sensitive lines are filtered. Coverage is partial.
 - Behavior checks replay recognized changes to predicates with synthetic events for late results, repeated clicks, reconnects, sleep and resume, concurrent edits and thresholds. Built-in comparisons never execute downloaded source. Replay is model-free.
 
-Rules alone create no tasks. Native decisions can rank candidates. With separately confirmed coverage, ACP uses a dedicated Review task for static inspection or a Replay task for writing and running offline tests with synthetic inputs. These ordinary ask-permission tasks may need approval. A separate workspace provides no OS-level isolation. Test reports and differences require manual verification before a repair checklist can be generated.
+Rules alone create no tasks. Native decisions can rank candidates. With separately confirmed coverage, ACP uses a dedicated Review task for static inspection or a Replay task for writing and running offline tests with synthetic inputs. These ordinary ask-permission tasks may need approval. A separate workspace provides no OS-level isolation. Review test reports and differences directly. No forms are required.
 
 All scopes share a limit of one round per 30 minutes and six per rolling day. One model unit per round at most, using existing limits and reserves. Unknown quota blocks automatic model use.
 
@@ -68,16 +68,16 @@ AI setup lists Codex, Claude Code and Antigravity. An ACP route or Gemini API al
 
 ### Limits and evidence
 
-Model use starts off. Enable spare capacity in the dashboard. Radar checks verifiable local subscription windows, keeps a reserve and yields to working tasks. One native decision or one wake counts as one unit against a rolling 24-hour cap. Units cannot cap token use within a resumed task. Manual triage remains available when quota is unknown. No automatic paid fallback.
+Model use starts off. Enable spare capacity in the dashboard. Radar checks verifiable local subscription windows, keeps a reserve and yields to working tasks. One native decision or one wake counts as one unit against a rolling 24-hour cap. Units cannot cap token use within a resumed task. If quota is unknown, checks can still use local rules. No automatic paid fallback.
 
-Only public code, file paths, check names and change signals go to the selected decision model. Task lists, links and summaries verify identity and availability. Radar never forwards task history. Evidence stays on this computer. Never enter secrets. Copy the repair checklist for review in the original task after reproducing the issue.
+Only public code, file paths, check names and change signals go to the selected decision model. Task lists, links and summaries verify identity and availability. Radar never forwards task history. Records stay on this computer. Previously confirmed reproductions remain available for reading.
 
 ### Independent mainline checks
 
-Choose a local native subscription decision model in AI setup. Enable mainline and confirm. Open Find bugs for code excerpts, parent comparisons and possible duplicates. Up to six rounds per rolling day, at most once per half hour. Each incremental round samples up to two of the latest 12 commits from the past week, up to 30 files per commit. At most one decision per round within the shared unit limit. Recent checks send short public code excerpts. Insufficient quota stops model-based scanning. Record a reproduction and impact before copying a checklist. No automatic code changes or posts.
+Choose a local native subscription decision model in AI setup. Enable mainline and confirm. Open Find bugs for code excerpts, parent comparisons and possible duplicates. Up to six rounds per rolling day, at most once per half hour. Each incremental round samples up to two of the latest 12 commits from the past week, up to 30 files per commit. At most one decision per round within the shared unit limit. Recent checks send short public code excerpts. Insufficient quota stops model-based scanning. No automatic code changes or posts.
 
-Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard. Separate manual allocations require confirmation and can incur charges.
+Link only idle, single-PR tasks without GitHub or other automatic followers. Detected followers, task activity or changed associations prevent a wake. Unlink in the dashboard.
 
-### Plugin feedback · v1.9.10
+### Plugin feedback · v1.9.11
 
 [Check existing issues](https://github.com/armyja/pr-radar-community/issues) before you [report a bug or request a feature](https://github.com/armyja/pr-radar-community/issues/new/choose) in the separate community repository. Issues are public. Remove account details, task content, paths and credentials before submitting manually. No automatic reporting.

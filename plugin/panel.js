@@ -74,10 +74,7 @@ const names = {
     "标签已移除，已恢复 GitHub 跟进",
     "Hold removed. GitHub follow-up resumed.",
   ],
-  ROUTE_SWITCHED: [
-    "已切换到智能路由托管",
-    "Switched task to smart route",
-  ],
+  ROUTE_SWITCHED: ["已切换到智能路由托管", "Switched task to smart route"],
   ROUTE_GONE: [
     "所选智能路由已失效或不可用，请重新选择",
     "Selected smart route is missing or unavailable. Pick another.",
@@ -126,7 +123,10 @@ const names = {
     "GitHub 跟进已响应，无需兜底唤醒",
     "GitHub follow-up responded. No fallback wake needed.",
   ],
-  QUOTA_OFF: ["如需兜底唤醒，请在「设置」高级里配置额度", "Configure quota under Settings to enable fallback wakes"],
+  QUOTA_OFF: [
+    "如需兜底唤醒，请在「设置」高级里配置额度",
+    "Configure quota under Settings to enable fallback wakes",
+  ],
   GROUP: [
     "供应组可能切换账户，已阻止",
     "Account switching is possible. Blocked.",
@@ -232,10 +232,7 @@ const names = {
     "未收到回执，请刷新核对，勿重复操作",
     "No receipt. Refresh before taking further action.",
   ],
-  PROOF: [
-    "需要四项不同的复现记录，每项至少四个字符",
-    "Four distinct evidence fields of at least four characters required",
-  ],
+  PROOF: ["没有可读取的历史记录", "No saved record available"],
   CANCEL: ["已取消", "Cancelled"],
   FULL: [
     "本地空间不足，请清理已结束的关注",
@@ -413,7 +410,7 @@ function request(op, data = {}) {
     };
     const timer = setTimeout(
       () => done({ error: "TIMEOUT" }),
-      ["manual", "routeAct"].includes(op) ? 160000 : 90000,
+      op === "routeAct" ? 160000 : 90000,
     );
     pending.set(requestId, done);
     send();
@@ -540,146 +537,13 @@ function select(p, items) {
   for (const item of items) el(x, "option", item);
   return x;
 }
-function checklist(root, text) {
-  root.replaceChildren();
-  el(root, "h3", t("修复与验证清单", "Repair & verification"));
-  const x = el(root, "textarea");
-  x.readOnly = true;
-  x.value = text;
-  x.rows = 10;
-  btn(
-    root,
-    t("选中清单，在原任务中粘贴", "Select to copy into original task"),
-    async () => {
-      x.focus();
-      x.select();
-      try {
-        await navigator.clipboard.writeText(text);
-        say(t("已复制", "Copied"));
-      } catch {
-        say(t("请复制选中文字", "Copy selected text"));
-      }
-    },
-  );
-}
-function evidence(p, r, i) {
-  const n = r.n,
-    f = i.finding;
-  const a = el(p, "div", null, "case");
-  el(
-    a,
-    "h3",
-    label(f.kind) +
-      " · " +
-      (i.confirmed
-        ? t("已人工复现", "User reproduced")
-        : t("待核实", "Unverified")),
-  );
-  el(a, "p", [f.path, f.delta, f.job].filter(Boolean).join(" · "));
-  link(a, t("查看本次改动 ↗", "Inspect changes ↗"), r.url + "/files");
-  const steps = {
-    LIFECYCLE: t(
-      "反复打开、退出同一页面，比较事件次数和退出后回调。",
-      "Reopen and exit repeatedly. Compare event counts and late callbacks.",
-    ),
-    BLOCKING: t(
-      "使用相同大文件，比较首帧耗时、交互延迟和重复操作的中位数。",
-      "Compare median first paint and interaction latency with the same large input.",
-    ),
-    GUARD: t(
-      "对照空输入、取消和连续提交，核对是否残留或重复写入。",
-      "Compare empty input, cancellation and rapid submits for stale or duplicate writes.",
-    ),
-    THREAD: t(
-      "从未解决线程提取最小输入，分别对照基线和当前提交。",
-      "Use the minimal case from the thread on base and head.",
-    ),
-    TEST: t(
-      "定位首个失败断言，相同环境分别跑基线和当前提交，排除偶发超时。",
-      "Isolate the first failing assertion. Compare both revisions and rule out flakes.",
-    ),
-  };
-  el(a, "p", steps[f.kind]);
-  el(a, "code", "base " + r.base.slice(0, 8) + " → " + r.head.slice(0, 8));
-  el(
-    a,
-    "p",
-    f.dupes.length
-      ? t("疑似重复，已跳过模型", "Possible matches. Model skipped.")
-      : t("未见关键词命中，仍需人工查重", "No keyword match. Verify manually."),
-  );
-  for (const d of f.dupes)
-    link(a, "#" + d + " ↗ ", "https://github.com/makecindy/cindy/issues/" + d);
-  if (f.result || f.spent)
-    el(
-      a,
-      "p",
-      f.result
-        ? label(f.result)
-        : t("已扣份，结果未确认", "Reserved, result unconfirmed"),
-    );
-  if (i.confirmed) {
-    btn(a, t("读取修复清单", "Open checklist"), async () =>
-      checklist(a, await request("brief", { n })),
-    );
-    return;
-  }
-  if (!f.spent && !f.dupes.length)
-    btn(a, t("单次划拨…", "Allocate once…"), async () => {
-      const { list } = await request("options");
-      if (!list.length) throw Error("MODEL");
-      const box = el(a, "div");
-      const sel = select(
-        box,
-        list.map(
-          (m) =>
-            m.label +
-            " · " +
-            m.provider +
-            (m.native ? "" : t(" · 模拟", " · simulated")),
-        ),
-      );
-      el(
-        box,
-        "p",
-        t(
-          "手动独立预算，每 24 小时至多一次。会占用总份数，可能付费。模拟决策消耗更多。",
-          "Separate manual allocation, once per day within total units. May incur charges. Simulation uses more tokens.",
-        ),
-      );
-      btn(box, t("核对并确认", "Review allocation"), () =>
-        update("manual", { n, key: f.key, model: list[sel.selectedIndex] }),
-      );
-    });
-  const b = details(a, t("记录复现并生成清单", "Record reproduction"));
-  const fields = [
-    t("复现步骤与环境", "Steps and environment"),
-    t("当前提交的实测结果", "Observed on head"),
-    t("同条件基线结果", "Control on base"),
-    t("影响范围与查重结论", "Impact and duplicate check"),
-  ].map((l) => {
-    const x = el(el(b, "label", l), "textarea");
-    x.maxLength = 160;
-    return x;
+function savedRecord(parent, op, params) {
+  const box = el(parent, "div");
+  btn(box, t("查看旧版复现记录", "View saved reproduction"), async () => {
+    const record = await request(op, params);
+    box.replaceChildren();
+    el(box, "pre", record);
   });
-  el(
-    b,
-    "p",
-    t(
-      "仅本机保存，不含秘密。确认后仍需手动交给原任务。",
-      "Saved locally. Exclude secrets. Hand off manually.",
-    ),
-  );
-  btn(b, t("确认复现", "Confirm reproduction"), async () =>
-    checklist(
-      a,
-      await request("proof", {
-        n,
-        key: f.key,
-        fields: fields.map((x) => x.value),
-      }),
-    ),
-  );
 }
 function taskShortcut(parent, n, task, after) {
   if (
@@ -910,18 +774,15 @@ function row(r) {
     );
   if (i.problem && (!i.fromMine || i.problem !== "QUOTA_OFF"))
     el(a, "p", label(i.problem), "warn oldProgress");
-  if (!closed && !i.manual && !r.held && !r.uncertain && !r.draft) {
-    btn(actions, t("筛查线索", "Screen"), async () => {
-      await update("check", { n });
-      say(
-        t(
-          "已检查，未列出线索时请核对数据完整性和 CI。",
-          "Checked. If no lead appears, check completeness and CI.",
-        ),
-      );
-    });
-    if (i.finding) evidence(a, r, i);
-  }
+  if (
+    i.confirmed &&
+    !closed &&
+    !i.manual &&
+    !r.held &&
+    !r.uncertain &&
+    !r.draft
+  )
+    savedRecord(a, "brief", { n });
   if (i.pending)
     el(
       a,
@@ -1090,7 +951,7 @@ function row(r) {
   }
   const del = details(
     manage,
-    t("移除关注及本地证据", "Remove watch and evidence"),
+    t("移除关注与本地记录", "Remove watch and local records"),
   );
   btn(del, t("确认移除", "Confirm removal"), () => update("remove", { n }));
 }
@@ -1300,16 +1161,12 @@ function taskSummary(root, d) {
     [t("主干找 Bug", "Find bugs"), mode, active || p.rulesOnly],
     [
       t("我的 PR 自动跟进", "My PR auto-follow"),
-      m
-        ? t("开启 · 已纳入 ", "On · ") + m.observed
-        : t("关闭", "Off"),
+      m ? t("开启 · 已纳入 ", "On · ") + m.observed : t("关闭", "Off"),
       !!m,
     ],
     [
       t("智能路由兜底", "Smart route guard"),
-      rg.enabled && rg.routeName
-        ? rg.routeName
-        : t("关闭", "Off"),
+      rg.enabled && rg.routeName ? rg.routeName : t("关闭", "Off"),
       !!rg.enabled,
     ],
   ]) {
@@ -1486,7 +1343,11 @@ function acpPanel(root, d, row) {
 function settingsSwitches(root, d) {
   const m = d.mine;
   const bug = el(root, "section", null, "line");
-  el(bug, "b", t("1. 主干找 Bug（可选）", "1. Find bugs on mainline (optional)"));
+  el(
+    bug,
+    "b",
+    t("1. 主干找 Bug（可选）", "1. Find bugs on mainline (optional)"),
+  );
   el(
     bug,
     "p",
@@ -1528,9 +1389,7 @@ function settingsSwitches(root, d) {
         m.held +
         t(" · 已暂停 GitHub ", " · GH paused ") +
         (m.pausedFollows || 0) +
-        (m.ghWatching
-          ? t(" · 等待响应 ", " · Waiting ") + m.ghWatching
-          : ""),
+        (m.ghWatching ? t(" · 等待响应 ", " · Waiting ") + m.ghWatching : ""),
       "good",
     );
     if (m.problem) el(a, "p", label(m.problem), "warn");
@@ -1594,7 +1453,10 @@ function settingsSwitches(root, d) {
     el(
       rg,
       "p",
-      t("请先开启上方「我的 PR 自动跟进」。", "Enable My PR auto-follow above first."),
+      t(
+        "请先开启上方「我的 PR 自动跟进」。",
+        "Enable My PR auto-follow above first.",
+      ),
     );
   } else {
     const routeArea = el(rg, "div");
@@ -1632,7 +1494,10 @@ function settingsSwitches(root, d) {
                 : t(" · 请核对计费", " · check billing")),
         ),
       );
-      picker.setAttribute("aria-label", t("选择智能路由", "Select smart route"));
+      picker.setAttribute(
+        "aria-label",
+        t("选择智能路由", "Select smart route"),
+      );
       const cur = list.findIndex((r) => r.id === g.routeId);
       if (cur >= 0) picker.selectedIndex = cur;
       const picked = () => list[picker.selectedIndex]?.id;
@@ -1651,10 +1516,8 @@ function settingsSwitches(root, d) {
       btn(rg, t("关闭路由托管", "Stop route guard"), () =>
         update("routeGuard", { enabled: false }),
       );
-    btn(
-      rg,
-      t("选择或刷新智能路由", "Pick or refresh smart route"),
-      () => loadRoutes(),
+    btn(rg, t("选择或刷新智能路由", "Pick or refresh smart route"), () =>
+      loadRoutes(),
     );
   }
 }
@@ -1664,7 +1527,10 @@ function budgetPanel(d) {
   settingsSwitches(view, d);
   const adv = details(
     view,
-    t("高级 · 兜底唤醒额度与主干 AI 模型", "Advanced · Fallback quota & AI model"),
+    t(
+      "高级 · 兜底唤醒额度与主干 AI 模型",
+      "Advanced · Fallback quota & AI model",
+    ),
   );
   adv.open = editing || advOpen;
   adv.ontoggle = () => {
@@ -1835,18 +1701,6 @@ function budgetPanel(d) {
           "Screen mainline even when all PRs are on hold or none are watched. Public excerpts only. Task engines stay unchanged.",
         ),
       );
-      const promo = el(content, "label"),
-        triage = el(promo, "input");
-      triage.type = "checkbox";
-      triage.checked = !!current.triage && x.selectedIndex > 0;
-      el(
-        promo,
-        "span",
-        t(
-          "首次移标前分级只读模式下的新线索",
-          "Triage new leads in one-shot mode before first release",
-        ),
-      );
       const reserve = field(
           content,
           t("每个窗口预留 % · 10–90", "Reserve % · 10–90"),
@@ -1881,14 +1735,13 @@ function budgetPanel(d) {
             provider: row.provider,
             model: auto[x.selectedIndex - 1] || null,
             trunk: trunk.checked,
-            triage: triage.checked,
           }),
         "primary",
       );
       const why = el(content, "p", "", "warn");
       function verify() {
-        triage.disabled = trunk.disabled = !x.selectedIndex;
-        if (!x.selectedIndex) triage.checked = trunk.checked = false;
+        trunk.disabled = !x.selectedIndex;
+        if (!x.selectedIndex) trunk.checked = false;
         const left = auto[x.selectedIndex - 1]?.left ?? row.left;
         enable.disabled =
           !!problem || left == null || left <= Number(reserve.value);
@@ -2093,7 +1946,7 @@ function paintShell() {
   renderTabs();
   const help = $("feedback");
   help.replaceChildren();
-  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.10");
+  el(help, "b", t("插件反馈", "Plugin feedback") + " · v1.9.11");
   el(
     help,
     "p",
@@ -2264,8 +2117,8 @@ function mainline(d) {
     scope,
     "p",
     t(
-      "深度模式下增量与模块复查轮流进行。增量看默认分支近 7 天最新 12 个提交，每轮最多 2 个，每个取前 30 个文件的有限片段。每 30 分钟至多一轮，每 24 小时最多 6 轮。保留 6 条线索，优先保留已复现记录。",
-      "Deep mode alternates modules and recent changes. Latest 12 default branch commits from the past week. Two commits per round, up to 30 files each. At most one round per 30 minutes and six per 24 hours. Keeps six leads, favoring verified cases.",
+      "深度模式下增量与模块复查轮流进行。增量看默认分支近 7 天最新 12 个提交，每轮最多 2 个，每个取前 30 个文件的有限片段。每 30 分钟至多一轮，每 24 小时最多 6 轮。最多保留 6 条线索。",
+      "Deep mode alternates modules and recent changes. Latest 12 default branch commits from the past week. Two commits per round, up to 30 files each. At most one round per 30 minutes and six per 24 hours. Keeps up to six leads.",
     ),
   );
   if (!z?.leads?.length) return;
@@ -2418,46 +2271,7 @@ function mainline(d) {
           "#" + n + " ↗ ",
           "https://github.com/makecindy/cindy/issues/" + n,
         );
-      const box = el(a, "div");
-      if (l.proof)
-        btn(box, t("打开修复清单", "Open repair checklist"), async () =>
-          checklist(box, await request("trunkBrief", { key: l.key })),
-        );
-      else {
-        const b = details(
-          box,
-          t("记录复现与影响", "Reproduce & record impact"),
-        );
-        const fields = [
-          t("环境、步骤和输入", "Environment, steps and inputs"),
-          t("目标提交行为或测量值", "Target behavior or measurement"),
-          l.noBase
-            ? t("独立可靠对照及预期", "Independent control and expectation")
-            : t("父提交同条件对照", "Control on parent"),
-          t("影响、预期和查重结果", "Impact, expectation and duplicate check"),
-        ].map((label) => {
-          const v = el(el(b, "label", label), "textarea");
-          v.maxLength = 160;
-          return v;
-        });
-        el(
-          b,
-          "p",
-          t("仅保存本机。请勿填入秘密。", "Local only. Exclude secrets."),
-        );
-        btn(
-          b,
-          t("确认复现并生成修复清单", "Confirm & prepare checklist"),
-          async () =>
-            checklist(
-              box,
-              await request("proveTrunk", {
-                key: l.key,
-                fields: fields.map((v) => v.value),
-              }),
-            ),
-        );
-      }
+      if (l.proof) savedRecord(a, "trunkBrief", { key: l.key });
       const rm = details(a, t("排除或清理", "Dismiss or clear"));
       btn(rm, t("删除本地记录", "Remove local record"), () =>
         update("discard", { key: l.key }),

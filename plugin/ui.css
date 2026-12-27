@@ -79,8 +79,7 @@ a:hover {
 }
 button,
 input,
-select,
-textarea {
+select {
   font: inherit;
   border: 1px solid var(--line);
   background: transparent;
@@ -104,14 +103,9 @@ button + p {
   margin-top: 0;
 }
 input,
-textarea,
 select {
   width: 100%;
   margin: 4px 0;
-}
-textarea {
-  min-height: 72px;
-  resize: vertical;
 }
 button {
   cursor: pointer;
@@ -304,9 +298,6 @@ details > div > * + * {
   border-left: 3px solid var(--accent);
   padding-left: 12px;
   margin: 12px 0;
-}
-.case textarea {
-  font-size: 14px;
 }
 label {
   display: block;

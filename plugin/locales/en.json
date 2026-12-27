@@ -1,7 +1,7 @@
 {
   "name": "Cindy PR Radar",
   "description": "Community dashboard for makecindy/cindy that pauses PR work during discussion and screens recent mainline changes with spare capacity.",
-  "whenToUse": "See my open makecindy/cindy PRs, holds, CI and reviews, check whether a PR can resume after label removal or why it is paused, check Radar capacity or get a repair checklist.",
+  "whenToUse": "See my open makecindy/cindy PRs, holds, CI and reviews, check whether a PR can resume after label removal or why it is paused, or check Radar capacity.",
   "panel": {
     "title": "Cindy PR Radar"
   },
@@ -27,14 +27,6 @@
     },
     "radar_health": {
       "description": "Read timer, task control, subscription window and native model availability without using model quota."
-    },
-    "repair_brief": {
-      "description": "Read confirmed reproduction evidence and check current head and labels at api.github.com. Returns a repair checklist without dispatching work.",
-      "parameters": {
-        "/properties/number": {
-          "description": "Watched PR number"
-        }
-      }
     },
     "read_budget": {
       "description": "Read a local budget preference and revision without starting work."

@@ -198,7 +198,11 @@ async function check() {
                   pending: null,
                   fallback_enabled: false,
                   route_source: { kind: "local", managed_by: null },
-                  baseline: { harness: "codex", provider_id: "openai", model: "gpt-6.3-astra" },
+                  baseline: {
+                    harness: "codex",
+                    provider_id: "openai",
+                    model: "gpt-6.3-astra",
+                  },
                 },
                 set_session_runtime: { status: "next_send", generation: 2 },
                 list_tasks: {
@@ -380,14 +384,14 @@ async function check() {
       await expect(zh ? "待讨论总数" : "Total on hold");
       await totals();
       await page.evaluate(
-        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          ),
       );
       assert.equal(await page.locator("#status").innerText(), "");
       if (width <= 400)
-        assert.equal(
-          await page.evaluate(() => window.__cleared),
-          "tok-1",
-        );
+        assert.equal(await page.evaluate(() => window.__cleared), "tok-1");
       assert.ok(
         await page.evaluate(() => !!localStorage.getItem("radar-board-v1:m:1")),
       );
@@ -460,7 +464,12 @@ async function check() {
       );
       assert.ok(!data.radar);
       // Regression: viewer must NOT be clobbered by empty snapshot.viewer on initial Tab 0 load.
-      await expect("@sample · " + (zh ? "社区工具" : "Community tool") + " · " + (zh ? "已关注 0" : "Watching 0"));
+      await expect(
+        "@sample · " +
+          (zh ? "社区工具" : "Community tool") +
+          " · " +
+          (zh ? "已关注 0" : "Watching 0"),
+      );
       await fit();
       await page.getByText(zh ? "下一页" : "Next", { exact: true }).click();
       await expect("2 / 2");
@@ -475,6 +484,13 @@ async function check() {
       await page.locator("input").fill("1");
       await page.locator("#view button").first().click();
       await expect(zh ? "暂停" : "Pause");
+      assert.equal(
+        await page
+          .getByText(zh ? "筛查线索" : "Screen", { exact: true })
+          .count(),
+        0,
+      );
+      assert.equal(await page.locator("textarea").count(), 0);
       await page.getByText(zh ? "暂停" : "Pause", { exact: true }).click();
       await expect(zh ? "手动暂停" : "Paused");
       await page.locator("#view .bar input").first().fill("2");
@@ -603,8 +619,46 @@ async function check() {
         zh ? "仅角标提醒，不唤醒任务。" : "Badges only. No task wake.",
       );
       await fit();
+      // A pending mainline lead still shows its comparison and matching work,
+      // and even a legacy record cannot bring the input form back.
+      const lead = {
+        key: "fixture",
+        kind: "BLOCKING",
+        path: "apps/mobile/panel.ts",
+        line: 8,
+        oldLine: 8,
+        base: "a".repeat(40),
+        head: "b".repeat(40),
+        before: "await readFile(file)",
+        after: "readFileSync(file)",
+        dupes: [45],
+      };
+      const priorTrunk = data.radar.trunk;
+      data.radar.trunk = {
+        leads: [
+          lead,
+          { ...lead, key: "saved", proof: ["one", "two", "three", "four"] },
+        ],
+      };
       await page.locator("#tabs button").nth(2).click();
       await expect(zh ? "主干找 Bug" : "Find bugs");
+      await expect(zh ? "查看旧版复现记录" : "View saved reproduction");
+      assert.equal(await page.locator("textarea").count(), 0);
+      assert.equal(
+        await page
+          .getByText(zh ? "记录复现与影响" : "Reproduce & record impact", {
+            exact: true,
+          })
+          .count(),
+        0,
+      );
+      assert.ok(
+        (await page.locator("#view").innerText()).includes(
+          "readFileSync(file)",
+        ),
+      );
+      assert.ok(await page.locator('#view a[href$="/issues/45"]').count());
+      data.radar.trunk = priorTrunk;
       await expect(
         zh ? "开启规则筛查 · 0 token" : "Enable rule checks · 0 tokens",
       );
@@ -620,10 +674,9 @@ async function check() {
         zh ? "2. 我的 PR 自动跟进（已开启）" : "2. My PR auto-follow (on)",
       );
       await page
-        .getByText(
-          zh ? "选择或刷新智能路由" : "Pick or refresh smart route",
-          { exact: true },
-        )
+        .getByText(zh ? "选择或刷新智能路由" : "Pick or refresh smart route", {
+          exact: true,
+        })
         .click();
       await expect(zh ? "开启自动切换" : "Enable auto-switch");
       const routeOpt = await page

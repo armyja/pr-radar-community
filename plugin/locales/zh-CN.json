@@ -1,7 +1,7 @@
 {
   "name": "Cindy PR 巡检",
   "description": "社区看板，跟进 makecindy/cindy 的 PR，等待讨论时暂停，用空余额度筛查主干回归线索。",
-  "whenToUse": "查看 makecindy/cindy 我的开放 PR、等待讨论、当前 CI 与人审，核对某条 PR 移标后能否续接或为何暂停，检查巡检余量或获取已复现问题的修复清单。",
+  "whenToUse": "查看 makecindy/cindy 我的开放 PR、等待讨论、当前 CI 与人审，核对某条 PR 移标后能否续接或为何暂停，检查巡检余量。",
   "panel": {
     "title": "Cindy PR 巡检"
   },
@@ -11,9 +11,6 @@
     },
     "radar_health": {
       "description": "只读检查巡检时钟、选定任务控制点、订阅窗口和原生模型可用性，不消费模型额度。"
-    },
-    "repair_brief": {
-      "description": "从本地读取用户确认的复现记录，并向 api.github.com 复核所关注 PR 的最新提交和标签，返回修复和验证清单，不派工。"
     },
     "read_budget": {
       "description": "读取本机统一额度偏好和版本，不启动自动工作。"
